@@ -1,8 +1,14 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.10.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.11.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.11.0 · 28.11.2026 (mehrere Mitteilungen)
+
+- **Anschreiben zur richtigen Mitteilung:** Stehen in den BerichtKit-Angaben mehrere Einträge zur selben Word-Datei (neu gespeichert), nimmt das Anschreiben den neuesten – Datum und Anlagen passen dann zur zuletzt gespeicherten Fassung (bis 1.10.0: der erste).
+- **Titel je Mitteilung:** Ab BerichtKit 1.28.0 trägt jeder Eintrag die Form des Brandberichts („Sanierungsvorschlag“/„Untersuchungsbericht“) seiner Mitteilung. Betreff und Einleitung nehmen diese; ohne den Eintrag wie bisher die des Projekts.
+- Tests: neuer Fall in `tests/anschreiben.cjs`; ohne `titel` und mit einem Eintrag byte-gleich mit 1.10.0 (`tests/fixtures/anschreiben-1.10.0.js`).
 
 ## Neu in 1.10.0 · 20.11.2026 (Audit Lauf 3)
 
