@@ -942,6 +942,8 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     }
   }finally{ S.schreiben--; }
   try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  // Codex #19 (Runde 6): hat eine Kollegin eine der früheren fast gleichzeitig selbst abgerechnet? Dann warnen (wie beim eigenen Haken)
+  for (const s0 of frueher){ const g = gleichzeitigVon(s0.id, 'rechnung'); if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(s0))} fast gleichzeitig vermerkt (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`); }
   if (ok.length) bleibend('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
   if (nicht.length) bleibend('err', `Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
@@ -965,7 +967,8 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
   S.schreiben++;
   try{
     const frisch = await frischLesen(p);   // Codex #19: selbst frisch lesen und die abgehakten früheren dort suchen (auch die, die das Fenster noch nicht kannte)
-    if (!frisch.aufgaben){ if (bekannt.length || S.aufgaben.some(x => x.projekt.name === p && x.rechnung && x.rechnung.mit === traegerId)) fehler.push(...(bekannt.length ? bekannt : [{ word: '', erstellt: '' }]).map(s => `${s.word || s.erstellt ? kurzName(s) : 'frühere Mitteilungen'} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`)); }
+    // nicht lesbar: immer melden – ob früher mitgehakte dabei sind, lässt sich dann nicht sicher sagen (Codex #19, Runde 6)
+    if (!frisch.aufgaben) fehler.push(...(bekannt.length ? bekannt.map(kurzName) : ['frühere Mitteilungen, die mit dieser Rechnung abgehakt sind']).map(n => `${n} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`));
     else frueher = frisch.aufgaben.filter(s => s.id !== traegerId && s.art === 'gutachten' && !s.geloescht && s.rechnungNoetig && s.rechnung && s.rechnung.mit === traegerId).sort(nachErstellt);
     const tr = frisch.aufgaben && frisch.aufgaben.find(x => x.id === traegerId);   // inzwischen wieder abgerechnet? Dann nichts zurücksetzen.
     if (tr && tr.rechnung){ nicht.push(...frueher.map(kurzName)); frisch.aufgaben = null; }
@@ -1002,7 +1005,11 @@ async function rechnungJetzt(p, aId){
   if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
   const a = S.aufgaben.find(x => x.id === aId);
   if (!a || a.geloescht || !a.rechnungSpaeter) return;
-  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false })){ S.offen.add(aId); if (a.rechnungNoetig) abrLesen(p); zeichnen(); }
+  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false })){
+    S.offen.add(aId); if (a.rechnungNoetig) abrLesen(p); zeichnen();
+    const g = gleichzeitigVon(aId, 'rechnung');   // Codex #19 (Runde 6): Kollegin hat sie fast gleichzeitig als geschrieben vermerkt
+    if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie wieder offen – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
+  }
 }
 /** Rechnung schon geschrieben (C2)? Liest das Projekt frisch – ein Kollege kann sie inzwischen erledigt haben. Text oder ''. */
 async function schonAbgerechnet(p, aId){

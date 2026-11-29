@@ -11,6 +11,8 @@
 //  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
 //  H. (Codex #19) Rechnung des Trägers zurückgenommen → die mitgehakte frühere wieder „später“, Träger zeigt wieder „gilt auch für“
 //  H3. (Codex #19, Runde 5) das Fenster kennt die Mit-Abhakung noch nicht (anderes Fenster hat sie gerade geschrieben) → „rückgängig“ findet sie trotzdem
+//  H4. (Codex #19, Runde 6) dazu scheitert das Lesen nach dem Zurücknehmen → Warnung, obwohl das Fenster die Mit-Abhakung nicht kannte
+//  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
 // node tests/rechnung-spaeter-browser.cjs [chromium]   (braucht die Git-Historie bis 1.11.0, in CI fetch-depth 0)
@@ -82,7 +84,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -95,6 +97,8 @@ let browser, server, altRoot = '';
   const [d31, d32] = await anlegen(D3, { n: 2 });
   const [d41] = await anlegen(D4, { n: 2 });
   const [h31, h32] = await anlegen(H3, { n: 2 });
+  const [h41, h42] = await anlegen(H4, { n: 2 });
+  await anlegen(D6, { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -256,6 +260,23 @@ let browser, server, altRoot = '';
   const vH3 = (await vermerke(H3)).filter(v => v.schritt === 'rechnung');
   assert.deepEqual(vH3.slice(-2).map(v => [v.aufgabe === h31 ? '1' : '2', v.wert, !!v.spaeter]), [['2', false, false], ['1', false, true]]);
   ok('H3: Fenster kannte die Mit-Abhakung nicht → „rückgängig“ liest frisch und stellt die 1. wieder auf „später“');
+  // H4: wie H3, aber nach dem Klick lässt sich das Projekt nicht lesen (vor der Rückfrage, nach dem Speichern und vor dem Zurücksetzen)
+  await mod(H4, 'vermerken', { aufgabe: h41, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' });
+  await page.waitForTimeout(20);
+  await mod(H4, 'vermerken', { aufgabe: h42, schritt: 'rechnung', von: 'Ben' });
+  await neuLesen();
+  await page.waitForTimeout(20);
+  await mod(H4, 'vermerken', { aufgabe: h41, schritt: 'rechnung', von: 'Ben', mit: h42 });
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eH42 = karte('#g-erledigt', '2._Mitteilung_26.0135');
+  await aufklappen(eH42);
+  await page.evaluate(() => { const B = window.BueroAufgaben, echt = B.projektLesen; let aus = 3; window.__echt = () => { B.projektLesen = echt; };
+    B.projektLesen = async d => { if (aus > 0){ aus--; throw Error('Laufwerk kurz weg'); } return echt(d); }; });
+  await eH42.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  await page.locator('#hinweise', { hasText: 'frühere Mitteilungen, die mit dieser Rechnung abgehakt sind' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Nicht gespeichert für frühere Mitteilungen, die mit dieser Rechnung abgehakt sind \(das Projekt ließ sich gerade nicht vollständig lesen: Laufwerk kurz weg\)/);
+  ok('H4: Lesen scheitert nach dem Zurücknehmen → Warnung, auch wenn das Fenster die Mit-Abhakung nicht kannte');
 
   // ---------- I ----------
   const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');
@@ -331,7 +352,7 @@ let browser, server, altRoot = '';
     B.vermerken = async (d, v) => { const r = await schreib(d, v); if (v.schritt === 'rechnung' && v.wert !== false && !v.mit) aus = 2; return r; };
     B.projektLesen = async d => { if (aus > 0){ aus--; throw Error('Laufwerk kurz weg'); } return echt(d); }; });
   await page.locator('#mitJa').click();
-  await page.locator('#hinweise', { hasText: 'nicht vollständig lesen' }).waitFor(); await fertig();
+  await page.locator('#hinweise', { hasText: 'Nicht mitgehakt: 1. Mitteilung (das Projekt' }).waitFor(); await fertig();
   assert.match(await page.locator('#hinweise').innerText(), /Nicht mitgehakt: 1\. Mitteilung \(das Projekt ließ sich gerade nicht vollständig lesen: Laufwerk kurz weg/);
   const vD3 = await vermerke(D3);
   assert.equal(vD3.length, nD3 + 1, 'nur die aktuelle Rechnung'); assert.equal(vD3.at(-1).aufgabe, d32);
@@ -374,6 +395,26 @@ let browser, server, altRoot = '';
   assert.ok(!(await vermerke(D5)).some(v => v.aufgabe === d51 && v.schritt === 'rechnung' && v.wert), 'die 1. ist nicht abgerechnet');
   assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0131').count(), 1);
   ok('D5: aktuelle Rechnung inzwischen zurückgenommen → niemand mitgehakt, frühere bleibt „später“');
+  // D6: Ben rechnet die 1. selbst ab, unmittelbar bevor sie mitgehakt wird
+  await vorbereiten('26.0133');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { if (v.mit){ await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', von: 'Ben' }); await new Promise(x => setTimeout(x, 15)); } return schreib(d, v); }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'Rechnung der 1. Mitteilung fast gleichzeitig' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig vermerkt/);
+  ok('D6: Kollegin rechnet die frühere fast gleichzeitig selbst ab → Warnung nach dem Mithaken');
+  // D7: „Doch jetzt abrechnen“, während Ben sie fast gleichzeitig als geschrieben vermerkt
+  const kD7 = karte('section.rechnung', '1._Mitteilung_26.0134');
+  await aufklappen(kD7); await kD7.locator('button[data-akt="spaeter"]').click();
+  await page.locator('#g-spaeter .karte .titel', { hasText: '1._Mitteilung_26.0134' }).waitFor({ state: 'attached' }); await fertig();
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { if (v.schritt === 'rechnung' && v.wert === false && !v.spaeter && v.von !== 'Ben'){ await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', von: 'Ben' }); await new Promise(x => setTimeout(x, 15)); } return schreib(d, v); }; });
+  await karte('#g-spaeter', '1._Mitteilung_26.0134').locator('.unten button[data-akt="jetzt"]').click();
+  await page.locator('#hinweise', { hasText: 'wieder offen' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung fast gleichzeitig als geschrieben markiert .* Jetzt steht sie wieder offen/);
+  ok('D7: „Doch jetzt abrechnen“ fast gleichzeitig mit einer geschriebenen Rechnung → Warnung');
 
   // ---------- E ----------
   const kE = karte('section.rechnung', '1._Mitteilung_26.0124');
