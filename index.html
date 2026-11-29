@@ -943,6 +943,17 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     }
   }finally{ S.schreiben--; }
   let geprueft = true; try{ await projektNeu(p); }catch(e){ geprueft = false; zeichnen(); }
+  // Codex #19 (Runde 11): wurde die Rechnung des Trägers inzwischen in einem anderen Fenster zurückgenommen? Dann die eben mitgehakten wieder auf „später“.
+  const trN = geprueft && ok.length ? S.aufgaben.find(x => x.id === traegerId) : null;
+  if (trN && !trN.rechnung){
+    const zurueck = [];
+    try{ const d = await S.archiv.getDirectoryHandle(p);
+      for (const x of S.aufgaben.filter(y => y.projekt.name === p && y.rechnung && y.rechnung.mit === traegerId)){ await B.vermerken(d, { aufgabe: x.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); zurueck.push(kurzName(x)); } }
+    catch(e){ /* Meldung unten */ }
+    try{ await projektNeu(p); }catch(e){ zeichnen(); }
+    bleibend('err', `Achtung: Die Rechnung der ${esc(kurzName(trN))} wurde inzwischen zurückgenommen (anderes Fenster). ${zurueck.length ? `Die ${esc(aufzaehlen(zurueck))} ${zurueck.length === 1 ? 'steht' : 'stehen'} deshalb wieder unter „Rechnung später“.` : 'Bitte die früheren Mitteilungen prüfen.'}`);
+    return;
+  }
   if (ok.length && !geprueft) bleibend('err', `Mitgehakt (${esc(aufzaehlen(ok))}), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft. Bitte gleich nachsehen.`);
   // Codex #19 (Runde 6): hat eine Kollegin eine der früheren fast gleichzeitig selbst abgerechnet? Dann warnen (wie beim eigenen Haken)
   for (const s0 of geprueft ? frueher : []){ const g = gleichzeitigVon(s0.id, 'rechnung'); if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(s0))} fast gleichzeitig vermerkt (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`); }

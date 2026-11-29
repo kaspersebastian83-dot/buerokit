@@ -15,6 +15,7 @@
 //  H5. (Codex #19, Runde 7) Kollegin hakt die aktuelle Rechnung fast gleichzeitig wieder ab, während die frühere zurückgesetzt wird → Warnung
 //  H6. (Codex #19, Runde 8) Kollegin rechnet die frühere eigens ab, unmittelbar bevor sie zurückgesetzt wird → Warnung
 //  H7. (Codex #19, Runde 9) Lesen nach dem Zurücksetzen scheitert → „nicht geprüft“ statt Prüfung mit altem Stand
+//  D8. (Codex #19, Runde 11) aktuelle Rechnung wird zurückgenommen, unmittelbar nachdem die frühere mitgehakt wurde → frühere wieder „später“, Warnung
 //  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  J. (Codex #19, Runde 10) halb geschriebene Vermerk-Datei im Projekt → „später“ speichert nichts; Neulesen nach „später“ scheitert → „nicht geprüft“
@@ -88,7 +89,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', H7 = '26.0138 Ungeprueft Ka', J = '26.0139 Halb Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', H7 = '26.0138 Ungeprueft Ka', J = '26.0139 Halb Ka', D6 = '26.0133 Zugleich Ka', D8 = '26.0140 Danach Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -106,7 +107,7 @@ let browser, server, altRoot = '';
   const [h61, h62] = await anlegen(H6, { n: 2 });
   const [h71, h72] = await anlegen(H7, { n: 2 });
   await anlegen(J, { n: 1 });
-  await anlegen(D6, { n: 2 }); await anlegen(D7, { n: 1 });
+  await anlegen(D6, { n: 2 }); const [d81] = await anlegen(D8, { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -459,6 +460,18 @@ let browser, server, altRoot = '';
   await page.evaluate(() => window.__echt());
   assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig vermerkt/);
   ok('D6: Kollegin rechnet die frühere fast gleichzeitig selbst ab → Warnung nach dem Mithaken');
+  // D8: direkt nach dem Mit-Haken nimmt Ben die aktuelle Rechnung zurück
+  await vorbereiten('26.0140');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { const r = await schreib(d, v); if (v.mit && v.von !== 'Ben'){ await new Promise(x => setTimeout(x, 15)); await schreib(d, { aufgabe: v.mit, schritt: 'rechnung', wert: false, von: 'Ben' }); } return r; }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'inzwischen zurückgenommen (anderes Fenster)' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Die Rechnung der 2\. Mitteilung wurde inzwischen zurückgenommen \(anderes Fenster\)\. Die 1\. Mitteilung steht deshalb wieder unter „Rechnung später“/);
+  const vD8 = (await vermerke(D8)).filter(v => v.aufgabe === d81 && v.schritt === 'rechnung');
+  assert.deepEqual([vD8.at(-1).wert, vD8.at(-1).spaeter], [false, true]);
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0140').count(), 1);
+  ok('D8: aktuelle Rechnung direkt nach dem Mithaken zurückgenommen → frühere wieder „später“, Warnung');
   // D7: „Doch jetzt abrechnen“, während Ben sie fast gleichzeitig als geschrieben vermerkt
   const kD7 = karte('section.rechnung', '1._Mitteilung_26.0134');
   await aufklappen(kD7); await kD7.locator('button[data-akt="spaeter"]').click();
