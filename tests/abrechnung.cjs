@@ -181,6 +181,152 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       assert.equal(R.rechnungskopf({ anschrift: [], projekt: '26.0101' }), 'Unser Zeichen: 26.0101');
     });
 
+    // ---- 1.13.0: „Nur das Neue seit der letzten Rechnung“ – vier Angaben, unverändert von echtem BelegKit 1.17.2 gespeichert
+    const FIX = path.join(__dirname, 'fixtures', 'vergleich'), PV = '26.0990 Vergleich Ka';
+    const roh = n => JSON.parse(require('node:fs').readFileSync(path.join(FIX, `26-0990_Aufwand_2026-11-29${n}.json`), 'utf8'));
+    const [g1, g2, g3, g4] = ['', '_2', '_3', '_4'].map(x => R.standPruefen(roh(x), PV));
+    const F15 = { fester: { betrag: 15 } };
+    const zeile = (d, key) => d.titel.flatMap(t => t.zeilen).find(r => r.key === key);
+
+    await ok('standPruefen: bisherige Felder genau wie BüroKit 1.12.0 (Git-Historie), neu nur key, seiten, fotos, ortstermine', async () => {
+      let alt;
+      try{ alt = require('node:child_process').execFileSync('git', ['-C', path.join(__dirname, '..'), 'show', 'ae796a5:buero-abrechnung.js'], { encoding: 'utf8' }); }
+      catch(e){ if (process.env.GIT_HISTORIE_PFLICHT) throw e; console.log('  (1.12.0 nicht in der Git-Historie – Vergleich übersprungen)'); }
+      if (alt){
+        const f = path.join(tmp, 'abrechnung-1.12.0.cjs'); await fs.writeFile(f, alt); const R0 = require(f);
+        for (const x of ['', '_2', '_3', '_4']){
+          const neu = R.standPruefen(roh(x), PV), vorher = R0.standPruefen(roh(x), PV);
+          const ohne = s => { const { seiten, fotos, ortstermine, ...rest } = s; return { ...rest, titel: rest.titel.map(t => ({ ...t, zeilen: t.zeilen.map(({ key, ...z }) => z) })) }; };
+          assert.deepEqual(ohne(neu), vorher, x); assert.equal(R.tsv(neu), R0.tsv(vorher), 'Kopie „Alles“ byte-gleich ' + x);
+        }
+      }
+      assert.deepEqual([g1.seiten, g1.fotos, g1.ortstermine, g2.seiten, g2.fotos, g2.ortstermine], [12, 20, ['2026-08-14'], 21, 33, ['2026-08-14', '2026-10-02']]);
+      assert.deepEqual(g2.titel.flatMap(t => t.zeilen.map(z => z.key)), ['sv1', 'pn1', 'km', 'spesen', 'hotel', 'lab-pak', 'lab-chlorid-wisch', 'lab-asbest', 'sv3', 'pn3', 'neben']);
+      const alt2 = roh('_2'); delete alt2.seiten; alt2.fotos = '33'; alt2.ortstermine = ['2026-08-14', 'kaputt', 7]; alt2.titel[0].zeilen[0].key = 5;
+      const s = R.standPruefen(alt2, PV);
+      assert.deepEqual([s.seiten, s.fotos, s.ortstermine, s.titel[0].zeilen[0].key], [null, null, ['2026-08-14'], ''], 'nur gültige Werte');
+    });
+
+    await ok('1→2 genau wie Plan F3: über den festen Namen, Übernachtung und 3.002 über den Betrag, fester Anteil eigens', async () => {
+      const d = R.standDifferenz(g1, g2, F15);
+      assert.equal(d.ok, true); assert.equal(d.nichts, false);
+      const t = d.titel.flatMap(x => x.zeilen).map(r => [r.key, r.nr, r.art, r.menge, r.jetzt, r.abgerechnet, r.neu]);
+      assert.deepEqual(t, [
+        ['sv1', '1.007', 'mehr', 4, 10, 6, false], ['pn1', '1.006', 'mehr', 3.5, 9.5, 6, false], ['km', '1.004', 'mehr', 140, 280, 140, false], ['spesen', '1.005', 'mehr', 1, 2, 1, false],
+        ['hotel', '1.002', 'mehr', 1, 1, 1, false], ['lab-pak', '2.001', 'mehr', 3, 13, 10, false], ['lab-chlorid-wisch', '2.008', 'gleich', 0, 6, 6, false], ['lab-asbest', '2.010', 'mehr', 1, 1, 0, true],
+        ['sv3', '3.001', 'mehr', 5, 9, 4, false], ['pn3', '3.003', 'gleich', 0, 2, 2, false], ['neben', '3.002', 'mehr', 1, 1, 1, false]]);
+      const h = zeile(d, 'hotel'), nb = zeile(d, 'neben');
+      assert.deepEqual([h.betrag, h.erklaerung], [95, '1 Übernachtung mehr']);
+      assert.deepEqual([nb.betragOhne, nb.fester, nb.betrag, nb.erklaerung], [35.5, 15, 50.5, '9 Seiten mehr, 13 Fotos mehr, neu: 2. Mitteilung']);
+      assert.deepEqual(d.neueTermine, ['2026-10-02']); assert.deepEqual(d.storniert, ['P3 PAK']); assert.deepEqual(d.berichteNeu, ['2. Mitteilung']);
+      assert.ok(d.hinweise.some(x => x.art === 'grau' && /Positionsnummer von „Probenehmer“.*ohne → „3\.003“.*ohne Wirkung/.test(x.text)), 'Nummer „“ → „3.003“ ohne Wirkung');
+      assert.ok(d.hinweise.some(x => /Vorschaupreis von „Fahrkosten“.*0,75 € → 0,80 €/.test(x.text)));
+      assert.ok(!d.hinweise.some(x => x.art === 'gelb'), JSON.stringify(d.hinweise));
+      assert.equal(R.tsvDifferenz(d), 'Position\tText\tMenge\tEinheit\r\n'
+        + 'Titel 1\tAufsuchen der Schadenstelle mit Probenahme zur Durchführung der erforderlichen chemischen Untersuchungen am 02.10.2026 – Zeitaufwand\t\t\r\n'
+        + '1.007\tSachverständiger\t4\tStd.\r\n1.006\tProbenehmer\t3,5\tStd.\r\n1.004\tFahrkosten\t140\tkm\r\n1.005\tTagesspesen\t1\tTage\r\n1.002\tÜbernachtungen\t1\tpsch\r\n'
+        + 'Titel 2\tUntersuchung der am Schadenort genommenen Proben einschl. Labornebenkosten\t\t\r\n2.001\tAnalyse(n) auf PAK n. EPA\t3\t\r\n2.010\tAsbestanalyse(n)\t1\t\r\n'
+        + 'Titel 3\tAuswertung der Untersuchungsergebnisse sowie Ausarbeitung und Anfertigung eines Sanierungsvorschlags und eines Untersuchungsberichtes\t\t\r\n'
+        + '3.001\tSachverständiger\t5\tStd.\r\n3.002\tSchreib-, Versand- und Nebenkosten, Fotos etc.\t1\tpsch\r\n');
+      // Probe: Angaben 1 + Unterschied = Angaben 2 (alle Mengen ohne „psch“)
+      for (const r of d.titel.flatMap(x => x.zeilen).filter(r => !r.pauschal)) assert.equal(Math.round(r.abgerechnet * 100) + (r.art === 'weniger' ? -1 : r.art === 'mehr' ? 1 : 0) * Math.round(r.menge * 100), Math.round(r.jetzt * 100), r.key);
+      // ohne festen Anteil: 35,50 €
+      const d0 = R.standDifferenz(g1, g2, { fester: { betrag: 0 } });
+      assert.deepEqual([zeile(d0, 'neben').betrag, zeile(d0, 'neben').fester], [35.5, 0]); assert.ok(!d0.hinweise.some(x => /feste Anteil/.test(x.text)));
+    });
+
+    await ok('2→3 nichts dazugekommen: keine Kopie (nie leer), kein fester Anteil', async () => {
+      const d = R.standDifferenz(g2, g3, F15);
+      assert.equal(d.ok, true); assert.equal(d.nichts, true); assert.equal(d.mehr.length, 0); assert.equal(d.weniger.length, 0);
+      assert.equal(R.tsvDifferenz(d), null); assert.equal(zeile(d, 'neben').fester, 0);
+    });
+
+    await ok('3→4: Chlorid −2 weniger (nicht in der Kopie), 0,7 Std. und 0,1 km exakt, Stunden ohne neuen Ortstermin', async () => {
+      const d = R.standDifferenz(g3, g4, F15), cl = zeile(d, 'lab-chlorid-wisch');
+      assert.deepEqual([cl.art, cl.menge, cl.jetzt, cl.abgerechnet], ['weniger', 2, 4, 6]); assert.deepEqual(d.weniger.map(r => r.key), ['lab-chlorid-wisch']);
+      assert.equal(zeile(d, 'pn3').menge, 0.7); assert.equal(zeile(d, 'km').menge, 0.1);
+      const t = R.tsvDifferenz(d);
+      assert.ok(!/2\.008|Chlorid|-/.test(t.split('\r\n').slice(1).map(z => z.split('\t').slice(2).join('\t')).join('\n')) && !/Chlorid/.test(t), t);
+      assert.match(t, /\r\n3\.003\tProbenehmer\t0,7\tStd\.\r\n/); assert.match(t, /\r\n1\.004\tFahrkosten\t0,1\tkm\r\n/);
+      assert.ok(t.split('\r\n').filter(z => /^\d/.test(z)).every(z => Number(z.split('\t')[2].replace(',', '.')) > 0), 'nie eine negative Menge');
+      assert.match(t, /am 14\.08\. und 02\.10\.2026 – Zeitaufwand/, 'ohne neuen Termin: Titel 1 wie in den Angaben');
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /^Stunden ohne neuen Ortstermin – Nachtrag\?/.test(x.text)));
+      assert.deepEqual(d.storniert, ['P11 Chlorid', 'P12 Chlorid']);
+      assert.deepEqual([zeile(d, 'neben').art, zeile(d, 'neben').betragOhne, zeile(d, 'neben').fester, zeile(d, 'neben').betrag], ['mehr', 0, 15, 15], 'V7: jede Teilrechnung trägt den festen Anteil noch einmal');
+    });
+
+    await ok('kein Vergleich: Zeile ohne festen Namen, doppelte Position, andere Einheit, Menge fehlt – Grund genannt', async () => {
+      const ohneKey = roh('_2'); ohneKey.titel[1].zeilen[0].key = '';
+      let d = R.standDifferenz(g1, R.standPruefen(ohneKey, PV), F15);
+      assert.equal(d.ok, false); assert.match(d.grund, /keinen festen Namen/); assert.equal(R.tsvDifferenz(d), null);
+      d = R.standDifferenz(R.standPruefen(ohneKey, PV), g2, F15); assert.equal(d.ok, false);
+      const doppelt = roh('_2'); doppelt.titel[0].zeilen.push({ ...doppelt.titel[0].zeilen[0] });
+      assert.match(R.standDifferenz(g1, R.standPruefen(doppelt, PV)).grund, /doppelt/);
+      const einheit = roh('_2'); einheit.titel[0].zeilen[0].einheit = 'Tage';
+      assert.match(R.standDifferenz(g1, R.standPruefen(einheit, PV)).grund, /Einheit/);
+      const menge = roh('_2'); menge.titel[0].zeilen[0].menge = '10';
+      assert.match(R.standDifferenz(g1, R.standPruefen(menge, PV)).grund, /keine Menge/);
+    });
+
+    await ok('ältere Angaben ohne seiten/fotos/ortstermine: 3.002 nur über den Betrag, Titel 1 wie in den Angaben', async () => {
+      const alt = roh(''), neu = roh('_2'); for (const o of [alt, neu]){ delete o.seiten; delete o.fotos; delete o.ortstermine; }
+      const d = R.standDifferenz(R.standPruefen(alt, PV), R.standPruefen(neu, PV), F15), nb = zeile(d, 'neben');
+      assert.deepEqual([nb.art, nb.betragOhne, nb.betrag, nb.erklaerung], ['mehr', 35.5, 50.5, 'neu: 2. Mitteilung']);
+      assert.equal(d.neueTermine, null); assert.match(R.tsvDifferenz(d), /am 14\.08\. und 02\.10\.2026 – Zeitaufwand/);
+      // ohne Beträge (keine Sätze) und ohne Seiten/Fotos: nicht sicher → kein Vergleich
+      for (const o of [alt, neu]) for (const z of o.titel[2].zeilen) if (z.key === 'neben'){ z.preis = null; z.gesamt = null; }
+      assert.match(R.standDifferenz(R.standPruefen(alt, PV), R.standPruefen(neu, PV), F15).grund, /nicht sicher sagen/);
+    });
+
+    await ok('3.002 ohne Betrag, aber mit Seiten/Fotos: nur Seiten und Fotos, Hinweis „Betrag von Hand“', async () => {
+      const alt = roh(''), neu = roh('_2'); for (const o of [alt, neu]) for (const z of o.titel[2].zeilen) if (z.key === 'neben'){ z.preis = null; z.gesamt = null; }
+      const d = R.standDifferenz(R.standPruefen(alt, PV), R.standPruefen(neu, PV), F15), nb = zeile(d, 'neben');
+      assert.deepEqual([nb.art, nb.betrag, nb.fester, nb.erklaerung], ['mehr', null, 15, '9 Seiten mehr, 13 Fotos mehr, neu: 2. Mitteilung']);
+      assert.ok(d.hinweise.some(x => /kein Betrag – bitte den Betrag in MOS'aik von Hand/.test(x.text)));
+    });
+
+    await ok('weggefallene Position = weniger, neue Position = neu; fester Anteil nicht lesbar → gelbe Zeile, Betrag ohne Zuschlag', async () => {
+      const neu = roh('_2'); neu.titel[0].zeilen = neu.titel[0].zeilen.filter(z => z.key !== 'hotel');
+      const d = R.standDifferenz(g1, R.standPruefen(neu, PV), { fester: { fehler: '„_AufwandKit-Einstellungen.json“ nicht gefunden' } }), h = zeile(d, 'hotel');
+      assert.deepEqual([h.art, h.weg, h.betragOhne], ['weniger', true, 89]); assert.ok(d.weniger.includes(h)); assert.ok(!/1\.002/.test(R.tsvDifferenz(d)));
+      assert.deepEqual([zeile(d, 'neben').betrag, zeile(d, 'neben').fester], [35.5, 0]);
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /feste Anteil.*ließ sich nicht lesen.*nicht gefunden.*ohne festen Anteil/.test(x.text)));
+      assert.ok(R.standDifferenz(g1, g2).hinweise.every(x => !/feste Anteil/.test(x.text)), 'ohne Angabe zum festen Anteil: kein Zuschlag');
+    });
+
+    await ok('standLesen: „Abrechnung/…“ in _Spektron/BelegKit und im alten Ordner; fehlend, kaputt, anderes Projekt, falscher Name', async () => {
+      const pv = path.join(tmp, PV), neuOrt = path.join(pv, '_Spektron', 'BelegKit'), altOrt = path.join(pv, 'Abrechnung');
+      await fs.mkdir(neuOrt, { recursive: true }); await fs.mkdir(altOrt, { recursive: true });
+      await fs.copyFile(path.join(FIX, '26-0990_Aufwand_2026-11-29.json'), path.join(neuOrt, '26-0990_Aufwand_2026-11-29.json'));
+      await fs.copyFile(path.join(FIX, '26-0990_Aufwand_2026-11-29_2.json'), path.join(altOrt, '26-0990_Aufwand_2026-11-29_2.json'));
+      await fs.writeFile(path.join(neuOrt, '26-0990_Aufwand_2026-11-29_3.json'), '{kaputt');
+      await fs.writeFile(path.join(neuOrt, '26-0990_Aufwand_2026-11-29_4.json'), JSON.stringify({ ...roh('_4'), projekt: '26.0991 Anderswo' }));
+      const p = await archiv.getDirectoryHandle(PV);
+      let r = await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-29.json');
+      assert.equal(r.datei, 'Abrechnung/26-0990_Aufwand_2026-11-29.json'); assert.equal(r.stand.erstellt, g1.erstellt); assert.equal(r.stand.titel[0].zeilen[0].key, 'sv1');
+      r = await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-29_2.json'); assert.equal(r.stand.seiten, 21, 'im alten Ordner gefunden');
+      assert.match((await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-30.json')).fehler, /gibt es nicht mehr/);
+      assert.match((await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-29_3.json')).fehler, /nicht lesbar/);
+      assert.match((await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-29_4.json')).fehler, /gehört zu „26\.0991 Anderswo“/);
+      for (const x of ['Abrechnung/../x_Aufwand_2026-11-29.json', 'Mitteilungen/26-0990_Aufwand_2026-11-29.json', '', null]) assert.match((await R.standLesen(p, x)).fehler, /unbekannter Dateiname/);
+      await fs.writeFile(path.join(neuOrt, '26-0990_Aufwand_2026-11-28.json'), 'x'.repeat(4 * 1024 * 1024 + 1));
+      assert.match((await R.standLesen(p, 'Abrechnung/26-0990_Aufwand_2026-11-28.json')).fehler, /zu groß/);
+      assert.equal(R.standVergleich('Abrechnung/26-0990_Aufwand_2026-11-29_2.json', 'Abrechnung/26-0990_Aufwand_2026-11-29.json'), 1);
+      assert.equal(R.standVergleich('Abrechnung/26-0990_Aufwand_2026-11-28_9.json', 'Abrechnung/26-0990_Aufwand_2026-11-29.json'), -1);
+      assert.equal(R.standVergleich('Abrechnung/x.json', 'Abrechnung/26-0990_Aufwand_2026-11-29.json'), null);
+    });
+
+    await ok('festerAnteil aus den BelegKit-Einstellungen: fehlen, unlesbar, ohne Anteil, Komma/Punkt, „1.250“ gilt nicht', async () => {
+      const ad = path.join(tmp, 'archiv-einst'); await fs.mkdir(ad); const a = new Dir(ad), e = path.join(ad, '_AufwandKit-Einstellungen.json');
+      assert.match((await R.festerAnteil(a)).fehler, /nicht gefunden/); assert.match((await R.festerAnteil(null)).fehler, /Archivordner/);
+      await fs.writeFile(e, '{kaputt'); assert.match((await R.festerAnteil(a)).fehler, /nicht lesbar/);
+      for (const [v, soll] of [[undefined, 0], ['', 0], ['15,00', 15], ['15.5', 15.5], [12, 12]]){
+        await fs.writeFile(e, JSON.stringify({ format: 'aufwandkit-einstellungen', version: 1, saetze: { seite: '2,50', pauschale: v } })); assert.deepEqual(await R.festerAnteil(a), { betrag: soll }, String(v));
+      }
+      for (const v of ['1.250', 'fünfzehn', '-3', { x: 1 }]){ await fs.writeFile(e, JSON.stringify({ format: 'aufwandkit-einstellungen', saetze: { pauschale: v } })); assert.ok((await R.festerAnteil(a)).fehler, String(v)); }
+      await fs.writeFile(e, JSON.stringify({ format: 'etwas-anderes' })); assert.match((await R.festerAnteil(a)).fehler, /unbekanntes Format/);
+    });
+
     console.log(`${n} Prüfungen Abrechnung bestanden`);
   }finally{ await fs.rm(tmp, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
