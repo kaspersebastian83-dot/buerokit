@@ -1,0 +1,223 @@
+{
+  "format": "aufwandkit-stand",
+  "version": 1,
+  "projekt": "26.0990 Vergleich Ka",
+  "erstellt": "2026-11-29T18:59:46.573Z",
+  "von": "SK",
+  "programm": "BelegKit 1.17.2",
+  "projektdaten": {
+    "objekt": "Bürogebäude, Musterstraße 1, 52146 Würselen",
+    "auftraggeber": "Muster Versicherung AG",
+    "schadennummer": "S-2026-0990"
+  },
+  "titel": [
+    {
+      "nr": 1,
+      "text": "Aufsuchen der Schadenstelle mit Probenahme zur Durchführung der erforderlichen chemischen Untersuchungen am 14.08. und 02.10.2026\nZeitaufwand",
+      "zeilen": [
+        {
+          "key": "sv1",
+          "nr": "1.007",
+          "text": "Sachverständiger",
+          "menge": 10,
+          "einheit": "Std.",
+          "preis": 145,
+          "gesamt": 1450,
+          "quelle": "Zeiten (Ortstermin)",
+          "zusatz": ""
+        },
+        {
+          "key": "pn1",
+          "nr": "1.006",
+          "text": "Probenehmer",
+          "menge": 9.5,
+          "einheit": "Std.",
+          "preis": 85,
+          "gesamt": 807.5,
+          "quelle": "Zeiten (Ortstermin)",
+          "zusatz": ""
+        },
+        {
+          "key": "km",
+          "nr": "1.004",
+          "text": "Fahrkosten",
+          "menge": 280,
+          "einheit": "km",
+          "preis": 0.8,
+          "gesamt": 224,
+          "quelle": "Zeiten",
+          "zusatz": ""
+        },
+        {
+          "key": "spesen",
+          "nr": "1.005",
+          "text": "Tagesspesen",
+          "menge": 2,
+          "einheit": "Tage",
+          "preis": 28,
+          "gesamt": 56,
+          "quelle": "Zeiten",
+          "zusatz": ""
+        },
+        {
+          "key": "hotel",
+          "nr": "1.002",
+          "text": "Übernachtungen",
+          "menge": 1,
+          "einheit": "psch",
+          "preis": 184,
+          "gesamt": 184,
+          "quelle": "Zeiten, Betrag lt. Belegen",
+          "zusatz": "2 Übernachtungen"
+        }
+      ],
+      "summe": 2721.5
+    },
+    {
+      "nr": 2,
+      "text": "Untersuchung der am Schadenort genommenen Proben einschl. Labornebenkosten",
+      "zeilen": [
+        {
+          "key": "lab-pak",
+          "nr": "2.001",
+          "text": "Analyse(n) auf PAK n. EPA",
+          "menge": 13,
+          "einheit": "",
+          "preis": 95,
+          "gesamt": 1235,
+          "quelle": "LabelKit: 11 PAK – Wischproben, 2 PAK – Material (Putz)",
+          "zusatz": ""
+        },
+        {
+          "key": "lab-chlorid-wisch",
+          "nr": "2.008",
+          "text": "Chloridanalyse(n) (Wischproben)",
+          "menge": 6,
+          "einheit": "",
+          "preis": 50,
+          "gesamt": 300,
+          "quelle": "LabelKit: 6 Chlorid – Wischproben",
+          "zusatz": ""
+        },
+        {
+          "key": "lab-asbest",
+          "nr": "2.010",
+          "text": "Asbestanalyse(n)",
+          "menge": 1,
+          "einheit": "",
+          "preis": 65,
+          "gesamt": 65,
+          "quelle": "LabelKit: 1 Asbest – Materialproben",
+          "zusatz": ""
+        }
+      ],
+      "summe": 1600
+    },
+    {
+      "nr": 3,
+      "text": "Auswertung der Untersuchungsergebnisse sowie Ausarbeitung und Anfertigung eines Sanierungsvorschlags und eines Untersuchungsberichtes",
+      "zeilen": [
+        {
+          "key": "sv3",
+          "nr": "3.001",
+          "text": "Sachverständiger",
+          "menge": 9,
+          "einheit": "Std.",
+          "preis": 145,
+          "gesamt": 1305,
+          "quelle": "Zeiten (Auswertung / Bericht)",
+          "zusatz": ""
+        },
+        {
+          "key": "pn3",
+          "nr": "3.003",
+          "text": "Probenehmer",
+          "menge": 2,
+          "einheit": "Std.",
+          "preis": 85,
+          "gesamt": 170,
+          "quelle": "Zeiten (Auswertung / Bericht)",
+          "zusatz": ""
+        },
+        {
+          "key": "neben",
+          "nr": "3.002",
+          "text": "Schreib-, Versand- und Nebenkosten, Fotos etc.",
+          "menge": 1,
+          "einheit": "psch",
+          "preis": 100.5,
+          "gesamt": 100.5,
+          "quelle": "21 Berichtsseiten, 33 Fotos",
+          "zusatz": ""
+        }
+      ],
+      "summe": 1575.5
+    }
+  ],
+  "hinweise": [
+    "LabelKit: 1 stornierte Probe nicht abgerechnet (P3 PAK). Wurde eine davon doch analysiert und soll berechnet werden: in LabelKit das Storno aufheben."
+  ],
+  "netto": 5897,
+  "seiten": 21,
+  "fotos": 33,
+  "ortstermine": [
+    "2026-08-14",
+    "2026-10-02"
+  ],
+  "quellen": [
+    {
+      "datei": "_AufwandKit-Einstellungen.json (Archivordner)",
+      "bytes": 2050,
+      "geaendert": "2026-11-29T18:59:46.131Z",
+      "sha256": "fa480413c1fd5f35ec92e39b6fc5c14051b45420574989caac471841cb09eb7f"
+    },
+    {
+      "datei": "Abrechnung/Aufwand_SK.json",
+      "bytes": 797,
+      "geaendert": "2026-11-29T18:59:46.135Z",
+      "sha256": "5cdcdcaa470453840032dd136edc6f7c7219f36fd2db12d8acfdb3e439de5f87"
+    },
+    {
+      "datei": "Abrechnung/Aufwand_BG.json",
+      "bytes": 494,
+      "geaendert": "2026-11-29T18:59:46.138Z",
+      "sha256": "dff8170c3fd3e2e9c471cae2b0a3b1c65e06a392c716c9bfa7bfb1987ecab8cc"
+    },
+    {
+      "datei": "Abrechnung/_Abrechnung.json",
+      "bytes": 167,
+      "geaendert": "2026-11-29T18:59:46.140Z",
+      "sha256": "acda5e597fae433663afa9fc5abba399b46756bae34fbe729e85182073b4c4ee"
+    },
+    {
+      "datei": "_Projekt.json",
+      "bytes": 213,
+      "geaendert": "2026-11-29T18:59:44.299Z",
+      "sha256": "e8549b06bc67631b75cf344c613ec5c385807441665a578fbcf43f8f9fcc8627"
+    },
+    {
+      "datei": "Laboraufträge/26.0990_Daten.json",
+      "bytes": 2331,
+      "geaendert": "2026-11-29T18:59:46.143Z",
+      "sha256": "50198588b09e75a861884fa0d56b35e42293b32f3d54eb9592fae94d567a4694"
+    },
+    {
+      "datei": "Fotos/_Bildumbenenner.json",
+      "bytes": 120,
+      "geaendert": "2026-11-29T18:59:46.154Z",
+      "sha256": "2badee4be1659f4344c200612ddfb6ea2538bf85f9507ea8e5ca800176baa167"
+    },
+    {
+      "datei": "Mitteilungen/1._Mitteilung_26.0990.docx",
+      "bytes": 34,
+      "geaendert": "2026-11-29T18:59:46.151Z",
+      "sha256": "b552b2857db13ab32cf48dd526de7606223f33a3061e10e2d7edb05cfc5eb849"
+    },
+    {
+      "datei": "Mitteilungen/2._Mitteilung_26.0990.docx",
+      "bytes": 23,
+      "geaendert": "2026-11-29T18:59:46.146Z",
+      "sha256": "3c31264ae7846110413ac5673073c1647f13427264841f84f37c94e6735a6fdb"
+    }
+  ]
+}

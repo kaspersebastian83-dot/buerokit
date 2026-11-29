@@ -1,8 +1,22 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.12.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.13.0 · 29.11.2026 (Nur das Neue seit der letzten Rechnung)
+
+- **Umschaltung im Rechnungs-Schritt:** Gibt es zum Projekt schon eine Rechnung mit lesbaren Angaben aus BelegKit, steht oben **„Nur das Neue seit dieser Rechnung“ | „Alles“** – vorgewählt „Nur das Neue“. Die Tabelle zeigt je Position, was dazugekommen ist, daneben klein „jetzt 10, abgerechnet 6“ bzw. „neu“; **„① Neue Positionen kopieren“** kopiert genau das (Titel ohne neue Positionen entfallen, Titel 1 nennt nur die neuen Ortstermine). „Alles“ zeigt und kopiert alles wie bisher. Die Wahl gilt nur für die offene Karte und wird nicht gespeichert.
+- **Zugeordnet wird über die Position selbst**, nicht über die Positionsnummer (die lässt sich in BelegKit ändern). Mengen werden genau gerechnet (0,7 Std., nicht 0,7000000000000002).
+- **Übernachtungen und 3.002** sind immer „1 psch“ – das Neue steht beim Betrag („Betrag 95,00 € (1 Übernachtung mehr)“, „Betrag 50,50 € (35,50 € für 9 Seiten mehr, 13 Fotos mehr …; fester Anteil 15,00 € noch einmal enthalten)“). Der feste Anteil (Versand/Porto) kommt bei jeder Teilrechnung mit einer neuen Mitteilung noch einmal dazu und steht eigens da (reiner Nachtrag ohne neuen Bericht: kein fester Anteil, graue Zeile); er wird aus den BelegKit-Einstellungen gelesen – sind sie nicht lesbar, gelbe Zeile und Betrag ohne festen Anteil.
+- **Weniger heißt Rückfrage, nicht Rechnung:** Was seit der Rechnung weniger geworden ist (z. B. Proben nachträglich storniert), kommt nie in die Kopie, sondern steht rot darunter mit „Rückfrage …“ und vorbereitetem Text. Ist nichts dazugekommen, steht das deutlich da, und der Kopierknopf ist aus. Seit der Rechnung stornierte Proben werden genannt.
+- **Lieber kein Vergleich als ein falscher:** Ist bei einer früheren Rechnung keine Angabe aus BelegKit vermerkt, sind die Angaben nicht mehr lesbar, gab es eine frühere Übergabe ohne Rechnungs-Schritt, wurde eine schon abgerechnete Übergabe entfernt, ist eine neuere Mitteilung ohne diese abgerechnet oder wurde in BelegKit eine Position neu zugeordnet, zeigt BüroKit alles wie bisher und sagt gelb, warum.
+- **Was einmal abgerechnet war, bleibt abgerechnet:** War eine Position in einer früheren Rechnung höher als in der letzten (das Weniger wurde ja nie kopiert), rechnet BüroKit mit dem höheren Wert und sagt es gelb – so wird nichts doppelt berechnet.
+- **Frühere Rechnung mit Uhrzeit:** Die gelbe Zeile nennt die Angaben mit Uhrzeit und Namen („nach den Angaben vom 29.11.2026, 19:26 (Dr. Sebastian Test)“) – am selben Tag kann es mehrere geben.
+- **Neuere Angaben zwischen Kopieren und Abhaken:** Wurde in diesem Fenster kopiert und hat BelegKit danach neue Angaben gespeichert, fragt „③ Rechnung geschrieben ✓“: „Hast du die Rechnung nach den Angaben vom … geschrieben?“ – „Ja“ vermerkt die Angaben, die beim Kopieren zu sehen waren (auch für mitgehakte frühere Mitteilungen), „Nein“ speichert nichts.
+- **Zwei Fenster, Rechnung zurückgenommen (Lücken aus 1.12.0):** Wird die Rechnung, mit der frühere Mitteilungen mitgehakt wurden, in einem anderen Fenster zurückgenommen, sieht BüroKit vor dem Zurücksetzen jede frühere Mitteilung frisch nach. Eine inzwischen eigens abgerechnete bleibt abgerechnet und wird genannt; was nicht zurückgesetzt werden konnte, steht mit Namen da („weiter als abgerechnet“); wird eine fast gleichzeitig eigens abgerechnet, warnt BüroKit.
+- **Daten:** kein neues Format, keine neue Datei, kein neuer Haken; `buero-aufgaben.js` unverändert (byte-gleich mit der Projektzentrale). BelegKit bleibt unverändert – BüroKit liest nur. Projekte ohne frühere Rechnung sehen genau aus wie bisher.
+- Tests: `tests/abrechnung.cjs` mit vier von echtem BelegKit 1.17.2 gespeicherten Angaben (`tests/fixtures/vergleich`), neu `tests/rechnung-vergleich-browser.cjs` (u. a. echtes BüroKit 1.12.0 daneben).
 
 ## Neu in 1.12.0 · 29.11.2026 (Rechnung später – mit der nächsten Mitteilung)
 
