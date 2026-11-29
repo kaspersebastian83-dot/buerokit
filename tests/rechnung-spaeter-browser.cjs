@@ -185,8 +185,9 @@ let browser, server, altRoot = '';
   const sB1b = karte('#g-spaeter', '1._Mitteilung_26.0121');
   assert.match((await sB1b.innerText()).replace(/\s+/g, ' '), /kommt mit der nächsten Mitteilung – vorgemerkt von Nadine Test/);
   await aufklappen(sB1b);
+  // 1.13.0 (V12): mit Uhrzeit und Namen der Angaben, sobald sie gelesen sind (bis 1.12.0 nur das Datum aus dem Dateinamen)
   assert.match((await sB1b.locator('[data-fruehere]').innerText()).replace(/\s+/g, ' '),
-    /^Zu diesem Projekt gibt es schon eine Rechnung: 2\. Mitteilung, vermerkt am \d\d\.\d\d\.\d{4} von Nadine Test, nach den Angaben vom 16\.08\.2026\. Die Positionen unten sind das ganze Projekt – bitte nur abrechnen, was noch nicht berechnet ist\.$/);
+    /^Zu diesem Projekt gibt es schon eine Rechnung: 2\. Mitteilung, vermerkt am \d\d\.\d\d\.\d{4} von Nadine Test, nach den Angaben vom 16\.08\.2026, 12:00 \(Dr\. Sebastian Test\)\. Die Positionen unten sind das ganze Projekt – bitte nur abrechnen, was noch nicht berechnet ist\.$/);
   ok('B: Später-Knopf → Gruppe (Kachel zählt nicht, zugeklappt, gemerkt); Träger „gilt auch für“; Abbrechen kein Vermerk, Nein einer; „frühere Rechnung“ mit Stand');
 
   // ---------- C ----------
