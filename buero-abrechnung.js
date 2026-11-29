@@ -430,9 +430,15 @@ function hoechststand(alt, frueher){
   let seiten = alt.seiten, fotos = alt.fotos;
   const ort = new Set(alt.ortstermine || []), hinweise = [...alt.hinweise], quellen = [...alt.quellen];
   for (const f of frueher || []){
+    const gesehen = new Set();
     for (const t of f.titel) for (const z of t.zeilen){
       if (!z.key) throw `in den Angaben einer früheren Rechnung hat „${z.text || z.nr || '?'}“ keinen festen Namen`;
+      // Codex #20: jede frühere Rechnung so streng prüfen wie Grundlage und neueste Angaben, bevor ihr Wert in den Höchstwert eingeht
+      if (gesehen.has(z.key)) throw `in den Angaben einer früheren Rechnung steht „${z.text || z.key}“ doppelt`;
+      gesehen.add(z.key);
       const da = finde(z.key), w = wert(z.key, z);
+      if (da && da.einheit !== z.einheit) throw `die Einheit von „${z.text}“ ist in einer früheren Rechnung anders (${z.einheit || '–'} statt ${da.einheit || '–'})`;
+      if (w == null && z.key !== 'hotel' && z.key !== 'neben') throw `„${z.text}“ hat in einer früheren Rechnung keine Menge`;
       if (!da){ let ziel = titel.find(x => x.nr === t.nr); if (!ziel){ ziel = { ...t, zeilen: [] }; titel.push(ziel); } ziel.zeilen.push({ ...z }); hoeher.push({ key: z.key, text: z.text, alt: 0, max: w }); continue; }
       const wd = wert(z.key, da);
       if (w != null && (wd == null || Math.round(w * 100) > Math.round(wd * 100))){

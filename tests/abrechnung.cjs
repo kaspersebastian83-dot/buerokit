@@ -348,6 +348,13 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       assert.deepEqual([zeile(d7, 'lab-chlorid-wisch').art, zeile(d7, 'lab-chlorid-wisch').menge], ['mehr', 1]);
       // drei Rechnungen ohne „weniger“: gleich wie nur gegen die neueste
       assert.deepEqual(R.tsvDifferenz(R.standDifferenz(g2, g4, { ...F15, frueher: [g1] })), R.tsvDifferenz(R.standDifferenz(g2, g4, F15)));
+      // Codex #20: doppelte Position, andere Einheit oder fehlende Menge in einer früheren Rechnung → kein Vergleich (nicht still in den Höchstwert)
+      const doppelt = roh(''); doppelt.titel[1].zeilen.push({ ...doppelt.titel[1].zeilen.find(z => z.key === 'lab-pak'), menge: 99 });
+      assert.match(R.standDifferenz(g2, g4, { frueher: [R.standPruefen(doppelt, PV)] }).grund, /früheren Rechnung steht „Analyse\(n\) auf PAK n\. EPA“ doppelt/);
+      const einheit = roh(''); einheit.titel[0].zeilen[0].einheit = 'Tage'; einheit.titel[0].zeilen[0].menge = 99;
+      assert.match(R.standDifferenz(g2, g4, { frueher: [R.standPruefen(einheit, PV)] }).grund, /Einheit von „Sachverständiger“ ist in einer früheren Rechnung anders/);
+      const ohneMenge = roh(''); ohneMenge.titel[0].zeilen[0].menge = '6';
+      assert.match(R.standDifferenz(g2, g4, { frueher: [R.standPruefen(ohneMenge, PV)] }).grund, /in einer früheren Rechnung keine Menge/);
       const kaputt = roh(''); kaputt.titel[0].zeilen[0].key = '';
       assert.match(R.standDifferenz(g2, g4, { frueher: [R.standPruefen(kaputt, PV)] }).grund, /früheren Rechnung.*keinen festen Namen/);
     });
