@@ -983,6 +983,11 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
   if (ok.length) bleibend('ok', `Rechnung zurückgenommen – die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} wieder unter „Rechnung später“.`);
   // Codex #19 (Runde 7): hat eine Kollegin die Rechnung des Trägers fast gleichzeitig wieder als geschrieben vermerkt? Dann warnen –
   // die früheren stehen sichtbar unter „Rechnung später“ („… ohne diese abgerechnet“), nichts gilt still als erledigt.
+  // Codex #19 (Runde 8): hat eine Kollegin eine der zurückgesetzten fast gleichzeitig eigens abgerechnet (Haken ohne „mit“)? Dann warnen.
+  const seit = new Date(Date.now() - 15 * 60000).toISOString();
+  for (const n of frueher){ const x = S.aufgaben.find(y => y.id === n.id);
+    const g = x && x.verlauf.find(v => v.schritt === 'rechnung' && v.wert && !v.mit && maNorm(v.von) !== maNorm(ich()) && v.zeit >= seit);
+    if (g && ok.includes(kurzName(x))) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(x))} fast gleichzeitig eigens vermerkt (${esc(deZeit(g.zeit))}). Jetzt steht sie unter „Rechnung später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`); }
   // nur, wenn sie im frisch gelesenen Stand wieder abgerechnet ist (nicht die ursprüngliche Rechnung von vorhin)
   const tA = S.aufgaben.find(x => x.id === traegerId), gT = ok.length && tA && tA.rechnung ? tA.rechnung : null;
   if (gT) bleibend('err', `Achtung: ${esc(nameVon(gT.von) || gT.von)} hat die Rechnung der ${esc(kurzName(tA))} fast gleichzeitig wieder als geschrieben vermerkt (${esc(deZeit(gT.zeit))}). Die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} jetzt unter „Rechnung später“ – bitte absprechen, ob sie mit dieser Rechnung abgerechnet ${ok.length === 1 ? 'ist' : 'sind'}.`);

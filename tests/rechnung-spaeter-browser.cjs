@@ -13,6 +13,7 @@
 //  H3. (Codex #19, Runde 5) das Fenster kennt die Mit-Abhakung noch nicht (anderes Fenster hat sie gerade geschrieben) → „rückgängig“ findet sie trotzdem
 //  H4. (Codex #19, Runde 6) dazu scheitert das Lesen nach dem Zurücknehmen → Warnung, obwohl das Fenster die Mit-Abhakung nicht kannte
 //  H5. (Codex #19, Runde 7) Kollegin hakt die aktuelle Rechnung fast gleichzeitig wieder ab, während die frühere zurückgesetzt wird → Warnung
+//  H6. (Codex #19, Runde 8) Kollegin rechnet die frühere eigens ab, unmittelbar bevor sie zurückgesetzt wird → Warnung
 //  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
@@ -85,7 +86,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -100,6 +101,7 @@ let browser, server, altRoot = '';
   const [h31, h32] = await anlegen(H3, { n: 2 });
   const [h41, h42] = await anlegen(H4, { n: 2 });
   const [h51, h52] = await anlegen(H5, { n: 2 });
+  const [h61, h62] = await anlegen(H6, { n: 2 });
   await anlegen(D6, { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
@@ -296,6 +298,22 @@ let browser, server, altRoot = '';
   for (let i = 0; i < 50 && !(await vermerke(H5)).some(v => v.aufgabe === h51 && v.spaeter && v.von === 'Nad'); i++) await page.waitForTimeout(100);
   assert.match((await karte('#g-spaeter', '1._Mitteilung_26.0136').innerText()).replace(/\s+/g, ' '), /die 2\. Mitteilung ist am \d\d\.\d\d\. ohne diese abgerechnet/);
   ok('H5: aktuelle Rechnung fast gleichzeitig wieder abgehakt → Warnung, frühere sichtbar „später“ mit „ohne diese abgerechnet“');
+  // H6: wie H5, aber Ben rechnet die 1. eigens ab (Haken ohne „mit“), unmittelbar bevor sie zurückgesetzt wird
+  await mod(H6, 'vermerken', { aufgabe: h61, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' }); await page.waitForTimeout(15);
+  await mod(H6, 'vermerken', { aufgabe: h62, schritt: 'rechnung', von: 'Ben' }); await page.waitForTimeout(15);
+  await mod(H6, 'vermerken', { aufgabe: h61, schritt: 'rechnung', von: 'Ben', mit: h62 });
+  await neuLesen();
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eH62 = karte('#g-erledigt', '2._Mitteilung_26.0137');
+  await aufklappen(eH62);
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { if (v.spaeter && v.von !== 'Ben'){ await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', von: 'Ben' }); await new Promise(x => setTimeout(x, 15)); } return schreib(d, v); }; });
+  await eH62.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  await page.locator('#hinweise', { hasText: 'fast gleichzeitig eigens vermerkt' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig eigens vermerkt/);
+  assert.doesNotMatch(await page.locator('#hinweise').innerText(), /26\.0137[^\n]*wieder als geschrieben/);
+  ok('H6: frühere fast gleichzeitig eigens abgerechnet, während sie zurückgesetzt wird → Warnung');
 
   // ---------- I ----------
   const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');
@@ -419,7 +437,7 @@ let browser, server, altRoot = '';
   await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
     B.vermerken = async (d, v) => { if (v.mit){ await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', von: 'Ben' }); await new Promise(x => setTimeout(x, 15)); } return schreib(d, v); }; });
   await page.locator('#mitJa').click();
-  await page.locator('#hinweise', { hasText: 'Rechnung der 1. Mitteilung fast gleichzeitig' }).waitFor(); await fertig();
+  await page.locator('#hinweise', { hasText: 'Rechnung der 1. Mitteilung fast gleichzeitig vermerkt' }).waitFor(); await fertig();
   await page.evaluate(() => window.__echt());
   assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig vermerkt/);
   ok('D6: Kollegin rechnet die frühere fast gleichzeitig selbst ab → Warnung nach dem Mithaken');
