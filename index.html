@@ -609,7 +609,7 @@ function spaeterZeile(a){
   if (erinnern(a)) return `<div class="zeile-gelb" data-erinnerung>Später vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))}, seit ${SPAETER_WOCHEN} Wochen keine weitere Mitteilung – jetzt abrechnen oder wieder später?<br>
     <button type="button" class="primary" data-mehr="${esc(a.id)}">Jetzt abrechnen →</button><button type="button" ${da(a, ' data-akt="wiederSpaeter"')}${dis()}>Wieder später</button></div>`;
   const t = traegerVon(a);
-  const ohne = !t && geschwister(a).filter(b => b.rechnungNoetig && b.rechnung && !b.rechnung.mit && nachErstellt(b, a) > 0 && b.rechnung.zeit > a.rechnungSpaeter.zeit).sort((x, y) => x.rechnung.zeit.localeCompare(y.rechnung.zeit)).pop();
+  const ohne = !t && geschwister(a).filter(b => b.rechnungNoetig && b.rechnung && !b.rechnung.mit && nachErstellt(b, a) > 0).sort((x, y) => x.rechnung.zeit.localeCompare(y.rechnung.zeit)).pop();
   if (ohne) return `<div class="meta" data-spaeter-zeile>kommt mit der nächsten Mitteilung – vorgemerkt von ${wer} · die ${esc(kurzName(ohne))} ist am ${esc(tm(ohne.rechnung.zeit))} ohne diese abgerechnet. War sie doch dabei, hier „③ Rechnung geschrieben ✓“.</div>`;
   return `<div class="meta" data-spaeter-zeile>${t ? `wartet auf die Rechnung der ${esc(kurzName(t))} (beim Büro seit ${esc(tm(t.erstellt))})` : 'kommt mit der nächsten Mitteilung'} – vorgemerkt von ${wer}</div>`;
 }
@@ -981,6 +981,11 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
   }finally{ S.schreiben--; }
   try{ await projektNeu(p); }catch(e){ zeichnen(); }
   if (ok.length) bleibend('ok', `Rechnung zurückgenommen – die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} wieder unter „Rechnung später“.`);
+  // Codex #19 (Runde 7): hat eine Kollegin die Rechnung des Trägers fast gleichzeitig wieder als geschrieben vermerkt? Dann warnen –
+  // die früheren stehen sichtbar unter „Rechnung später“ („… ohne diese abgerechnet“), nichts gilt still als erledigt.
+  // nur, wenn sie im frisch gelesenen Stand wieder abgerechnet ist (nicht die ursprüngliche Rechnung von vorhin)
+  const tA = S.aufgaben.find(x => x.id === traegerId), gT = ok.length && tA && tA.rechnung ? tA.rechnung : null;
+  if (gT) bleibend('err', `Achtung: ${esc(nameVon(gT.von) || gT.von)} hat die Rechnung der ${esc(kurzName(tA))} fast gleichzeitig wieder als geschrieben vermerkt (${esc(deZeit(gT.zeit))}). Die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} jetzt unter „Rechnung später“ – bitte absprechen, ob sie mit dieser Rechnung abgerechnet ${ok.length === 1 ? 'ist' : 'sind'}.`);
   if (nicht.length) bleibend('', `Inzwischen anders vermerkt, nicht geändert: ${esc(nicht.join(', '))}.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – gilt noch als abgerechnet. Bitte dort im Rechnungs-Schritt „rückgängig“ klicken.`);
 }
