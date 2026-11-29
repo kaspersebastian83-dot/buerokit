@@ -4,7 +4,8 @@
 //     „frühere Rechnung“ mit Stand an der Später-Karte
 //  C. Ja → zwei Vermerke (mit), Verlauf „Rechnung ✓ (mit der 2. Mitteilung)“
 //  D. frühere inzwischen auf „jetzt“ gestellt → nicht mitgehakt, genannt; D2 (Bastis Prüffall): inzwischen auf „jetzt“ und wieder zurück
-//     auf „später“ gestellt → das alte „Ja“ hakt sie nicht mit ab, die aktuelle Rechnung bleibt vermerkt, Hinweis zur Prüfung
+//     auf „später“ gestellt → das alte „Ja“ hakt sie nicht mit ab, die aktuelle Rechnung bleibt vermerkt, Hinweis zur Prüfung;
+//     D3 (Codex #19): Lesen nach dem Vermerk der aktuellen Rechnung scheitert → niemand wird mitgehakt, Hinweis
 //  E. Erinnerung: Vormerkung vor 9 Wochen ohne Träger → zurück in „Rechnung schreiben“ mit gelber Zeile, „Wieder später“; mit Träger bleibt sie später
 //  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
 //  H. (Codex #19) Rechnung des Trägers zurückgenommen → die mitgehakte frühere wieder „später“, Träger zeigt wieder „gilt auch für“
@@ -79,7 +80,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -89,6 +90,7 @@ let browser, server, altRoot = '';
   await anlegen(F, { n: 2, stand: false });
   const [i1] = await anlegen(I, { n: 2 });
   const [d21, d22] = await anlegen(D2, { n: 2 });
+  const [d31, d32] = await anlegen(D3, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
   await handVermerk(E2, { aufgabe: e21, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -288,6 +290,30 @@ let browser, server, altRoot = '';
   assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0128').count(), 1, 'die 1. bleibt unter „Rechnung später“');
   assert.equal(await karte('#g-erledigt', '2._Mitteilung_26.0128').count(), 1, 'die aktuelle Rechnung bleibt vermerkt');
   ok('D2: frühere inzwischen auf „jetzt“ und wieder „später“ → nicht mitgehakt, bleibt „später“, Hinweis; aktuelle Rechnung vermerkt');
+  // D3: nach dem Vermerk der aktuellen Rechnung scheitern die nächsten beiden Lesevorgänge (Neulesen und frisches Lesen vor dem Mithaken)
+  const kD31 = karte('section.rechnung', '1._Mitteilung_26.0129');
+  await aufklappen(kD31);
+  await kD31.locator('button[data-akt="spaeter"]').click();
+  await page.locator('#g-spaeter .karte .titel', { hasText: '1._Mitteilung_26.0129' }).waitFor({ state: 'attached' }); await fertig();
+  const kD32 = karte('section.rechnung', '2._Mitteilung_26.0129');
+  await aufklappen(kD32);
+  await kD32.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  const nD3 = (await vermerke(D3)).length;
+  await page.evaluate(() => { const B = window.BueroAufgaben, echt = B.projektLesen, schreib = B.vermerken; let aus = 0;
+    window.__echt = () => { B.projektLesen = echt; B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { const r = await schreib(d, v); if (v.schritt === 'rechnung' && v.wert !== false && !v.mit) aus = 2; return r; };
+    B.projektLesen = async d => { if (aus > 0){ aus--; throw Error('Laufwerk kurz weg'); } return echt(d); }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'nicht vollständig lesen' }).waitFor(); await fertig();
+  assert.match(await page.locator('#hinweise').innerText(), /Nicht mitgehakt: 1\. Mitteilung \(das Projekt ließ sich gerade nicht vollständig lesen: Laufwerk kurz weg/);
+  const vD3 = await vermerke(D3);
+  assert.equal(vD3.length, nD3 + 1, 'nur die aktuelle Rechnung'); assert.equal(vD3.at(-1).aufgabe, d32);
+  assert.ok(!vD3.some(v => v.aufgabe === d31 && v.schritt === 'rechnung' && v.wert), 'die 1. ist nicht abgerechnet');
+  await page.evaluate(() => window.__echt());
+  await neuLesen();
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0129').count(), 1, 'die 1. bleibt unter „Rechnung später“');
+  ok('D3: Lesen nach dem Vermerk scheitert → niemand mitgehakt, frühere bleibt „später“, Hinweis');
 
   // ---------- E ----------
   const kE = karte('section.rechnung', '1._Mitteilung_26.0124');

@@ -180,8 +180,10 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
     try{ const f = path.join(tmp, 'buero-aufgaben-1.11.0.cjs'); await fs.writeFile(f, execFileSync('git', ['-C', path.join(__dirname, '..'), 'show', STAND_1_11 + ':buero-aufgaben.js'])); alt = require(f); }
     catch(e){ if (process.env.GIT_HISTORIE_PFLICHT) throw Error('BüroKit 1.11.0 nicht aus der Git-Historie lesbar: ' + e.message); }
     const sp = await archiv.getDirectoryHandle('26.0110 Spaeter Ka', { create: true });
+    // je Haken eine eigene Millisekunde: bei gleicher Zeit entscheidet sonst die (zufällige) Kennung, welcher der neueste ist
+    const vm = async o => { await new Promise(r => setTimeout(r, 4)); return B.vermerken(sp, o); };
     const leg = word => B.aufgabeAnlegen(sp, { art: 'gutachten', von: 'Ka', word, empfaenger: [{ gruppe: 'versicherung', label: 'Auftraggeber', details: 'Muster AG' }] });
-    const versenden = async g => { await B.vermerken(sp, { aufgabe: g.id, schritt: 'erledigt', von: 'Nad' }); };
+    const versenden = async g => { await vm({ aufgabe: g.id, schritt: 'erledigt', von: 'Nad' }); };
     const lies = async id => (await B.projektLesen(sp)).aufgaben.find(y => y.id === id);
     const vermerkDatei = async (id, o) => { const d = await (await (await sp.getDirectoryHandle('_Buero')).getDirectoryHandle('vermerke', { create: true })); const vid = o.id || globalThis.crypto.randomUUID();
       await fs.writeFile(path.join(d.path, vid + '.json'), JSON.stringify({ format: 'spektron-buerokit', version: 1, typ: 'vermerk', id: vid, aufgabe: id, von: 'Nad', ...o, id: vid }, null, 1) + '\n'); return vid; };
@@ -189,27 +191,27 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
 
     await ok('1.12.0 später → nicht abgeschlossen, „Rechnung später“; doch jetzt → offen; geschrieben → abgeschlossen', async () => {
       m1 = await leg('Mitteilungen/1._Mitteilung_26.0110.docx'); await versenden(m1);
-      const v = await B.vermerken(sp, { aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
+      const v = await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
       assert.deepEqual(Object.keys(v), ['format', 'version', 'typ', 'id', 'aufgabe', 'zeit', 'von', 'schritt', 'wert', 'spaeter']);
       let x = await lies(m1.id);
       assert.deepEqual(x.rechnungSpaeter, { von: 'Nad', zeit: v.zeit }); assert.equal(x.rechnung, null); assert.equal(x.abgeschlossen, false); assert.equal(x.erledigt, true);
       assert.equal(B.offenText(x), 'Rechnung später'); assert.equal(x.status, 'Erledigt'); assert.equal(x.verlauf.at(-1).spaeter, true);
-      await B.vermerken(sp, { aufgabe: m1.id, schritt: 'rechnung', wert: false, von: 'Nad' });   // doch jetzt
+      await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, von: 'Nad' });   // doch jetzt
       x = await lies(m1.id); assert.equal(x.rechnungSpaeter, null); assert.equal(x.rechnung, null); assert.equal(B.offenText(x), 'Rechnung'); assert.equal('spaeter' in x.verlauf.at(-1), false);
-      await B.vermerken(sp, { aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' });
+      await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' });
       x = await lies(m1.id); assert.equal(x.rechnungSpaeter.von, 'Ben');
       // offen beim Büro (noch nicht versandt): offenText nennt „Rechnung später“ am Ende
       const vorab = await leg('Mitteilungen/3._Mitteilung_26.0110.docx');
-      await B.vermerken(sp, { aufgabe: vorab.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
+      await vm({ aufgabe: vorab.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
       assert.equal(B.offenText(await lies(vorab.id)), 'Gegenlesen · PDF · Versand · Rechnung später');
-      await B.vermerken(sp, { aufgabe: vorab.id, schritt: 'geloescht', von: 'Nad' });
+      await vm({ aufgabe: vorab.id, schritt: 'geloescht', von: 'Nad' });
       assert.equal((await lies(vorab.id)).rechnungSpaeter.von, 'Nad', 'Zustand bleibt lesbar, die Aufgabe ist entfernt');
     });
 
     await ok('1.12.0 mit der Rechnung der 2. Mitteilung abgehakt: rechnung.mit; der neueste Vermerk gilt (Zeit, dann Kennung)', async () => {
       m2 = await leg('Mitteilungen/2._Mitteilung_26.0110.docx'); await versenden(m2);
-      await B.vermerken(sp, { aufgabe: m2.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json' });
-      const v = await B.vermerken(sp, { aufgabe: m1.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json', mit: m2.id });
+      await vm({ aufgabe: m2.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json' });
+      const v = await vm({ aufgabe: m1.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json', mit: m2.id });
       assert.deepEqual(Object.keys(v), ['format', 'version', 'typ', 'id', 'aufgabe', 'zeit', 'von', 'schritt', 'wert', 'stand', 'mit']);
       let x = await lies(m1.id);
       assert.equal(x.rechnung.mit, m2.id); assert.equal(x.rechnung.stand, 'Abrechnung/26.0110_Aufwand_2026-08-16.json'); assert.equal(x.rechnungSpaeter, null); assert.equal(x.abgeschlossen, true);

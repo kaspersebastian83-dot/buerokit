@@ -912,9 +912,11 @@ async function mitAbhaken(p, traegerId, frueher, stand){
   const ok = [], nicht = [], fehler = [];
   S.schreiben++;
   try{
-    let dir = null; try{ dir = await S.archiv.getDirectoryHandle(p); }catch(e){ fehler.push(...frueher.map(s => `${kurzName(s)} (${e.message})`)); }
-    for (const s0 of dir ? frueher : []){
-      const s = S.aufgaben.find(x => x.id === s0.id);   // nach dem Vermerk des Trägers frisch gelesen (vermerk → projektNeu)
+    // Codex #19: selbst frisch lesen – das Neulesen nach dem Vermerk des Trägers kann gescheitert sein. Nicht (vollständig) lesbar → niemanden mithaken.
+    const frisch = await frischLesen(p);
+    if (!frisch.aufgaben) nicht.push(...frueher.map(s => `${kurzName(s)} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''} – bitte dort prüfen und ggf. „③ Rechnung geschrieben ✓“ klicken)`));
+    for (const s0 of frisch.aufgaben ? frueher : []){
+      const s = frisch.aufgaben.find(x => x.id === s0.id), dir = frisch.dir;
       // Nur die Vormerkung, die beim Öffnen der Rückfrage galt: inzwischen auf „jetzt“ und wieder „später“ gestellt → nicht mitnehmen (Bastis Prüffall #19)
       const gleich = s && s.rechnungSpaeter && s0.rechnungSpaeter && s.rechnungSpaeter.zeit === s0.rechnungSpaeter.zeit && s.rechnungSpaeter.von === s0.rechnungSpaeter.von;
       const grund = !s || s.geloescht ? 'inzwischen entfernt' : s.projekt.name !== p ? 'anderes Projekt' : s.rechnung ? 'inzwischen abgerechnet' : !s.rechnungSpaeter ? 'inzwischen auf „jetzt“ gestellt'
@@ -929,6 +931,13 @@ async function mitAbhaken(p, traegerId, frueher, stand){
   if (nicht.length) bleibend('err', `Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
 }
+/** Projekt frisch und vollständig lesen (für Folgeschritte nach einem Vermerk): { dir, aufgaben } oder { grund } – auch bei einer unlesbaren Einzeldatei */
+async function frischLesen(p){
+  try{
+    const dir = await S.archiv.getDirectoryHandle(p), r = await B.projektLesen(dir);
+    return r.fehler.length ? { grund: r.fehler.join(' · ') } : { dir, aufgaben: r.aufgaben };
+  }catch(e){ return { grund: e.message || String(e) }; }
+}
 /** Frühere Übergaben desselben Projekts, die mit der Rechnung dieser Aufgabe abgehakt sind (rechnung.mit) */
 function mitAbgehakt(aId){
   const a = S.aufgaben.find(x => x.id === aId);
@@ -939,9 +948,10 @@ async function mitZuruecknehmen(p, traegerId, frueher){
   const ok = [], nicht = [], fehler = [];
   S.schreiben++;
   try{
-    let dir = null; try{ dir = await S.archiv.getDirectoryHandle(p); }catch(e){ fehler.push(...frueher.map(s => `${kurzName(s)} (${e.message})`)); }
-    for (const s0 of dir ? frueher : []){
-      const s = S.aufgaben.find(x => x.id === s0.id);   // nach dem eigenen Vermerk frisch gelesen
+    const frisch = await frischLesen(p);   // Codex #19: selbst frisch lesen
+    if (!frisch.aufgaben) fehler.push(...frueher.map(s => `${kurzName(s)} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`));
+    for (const s0 of frisch.aufgaben ? frueher : []){
+      const s = frisch.aufgaben.find(x => x.id === s0.id), dir = frisch.dir;
       if (!s || s.geloescht || !s.rechnung || s.rechnung.mit !== traegerId){ nicht.push(kurzName(s0)); continue; }
       try{ await B.vermerken(dir, { aufgabe: s.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); ok.push(kurzName(s)); }
       catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
