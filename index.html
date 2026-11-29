@@ -826,10 +826,11 @@ function kopfText(a, stand){
 }
 
 /* ---------- schreiben ---------- */
+const sperren = () => document.querySelectorAll('#liste button[data-s], #liste button[data-akt], #liste input[data-akt]').forEach(el => { el.disabled = true; });
 async function vermerk(projekt, v){
   if (!ich()){ zeichnen(); hinweis('err', 'Bitte zuerst dein Kürzel wählen.'); ichFragen(); return false; }
   S.schreiben++;
-  document.querySelectorAll('#liste button[data-s], #liste button[data-akt], #liste input[data-akt]').forEach(el => { el.disabled = true; });   // kein Doppelklick, bis gespeichert ist
+  sperren();   // kein Doppelklick, bis gespeichert ist
   try{
     const dir = await S.archiv.getDirectoryHandle(projekt);
     await B.vermerken(dir, { ...v, von: ich() });
@@ -878,11 +879,19 @@ async function haken(el){
     }
   }
   if (schritt === 'versand') extra = { empfaenger: el.dataset.e, ...(an ? { datum: heute() } : {}) };
-  const gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
-  if (gespeichert && mitAbh.length) await mitZuruecknehmen(p, aId, mitAbh);
+  // Codex #19: folgen Vermerke an früheren Mitteilungen, bleiben die Knöpfe bis zum Schluss gesperrt (kein „rückgängig“ dazwischen)
+  const folgt = mitAbh.length > 0 || antwort === 'ja';
+  if (folgt){ S.schreiben++; sperren(); }
+  let gespeichert = false, g = null;
+  try{
+    gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
+    if (gespeichert && mitAbh.length) await mitZuruecknehmen(p, aId, mitAbh);
+    if (gespeichert && schritt === 'rechnung' && an){
+      g = gleichzeitigVon(aId, 'rechnung');
+      if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
+    }
+  }finally{ if (folgt){ S.schreiben--; if (!S.schreiben) zeichnen(); } }
   if (gespeichert && schritt === 'rechnung' && an){
-    const g = gleichzeitigVon(aId, 'rechnung');
-    if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
     if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`);
   }
 }
@@ -915,6 +924,9 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     // Codex #19: selbst frisch lesen – das Neulesen nach dem Vermerk des Trägers kann gescheitert sein. Nicht (vollständig) lesbar → niemanden mithaken.
     const frisch = await frischLesen(p);
     if (!frisch.aufgaben) nicht.push(...frueher.map(s => `${kurzName(s)} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''} – bitte dort prüfen und ggf. „③ Rechnung geschrieben ✓“ klicken)`));
+    // Codex #19: Rechnung des Trägers inzwischen zurückgenommen (anderes Fenster)? Dann niemanden mithaken.
+    const tr = frisch.aufgaben && frisch.aufgaben.find(x => x.id === traegerId);
+    if (frisch.aufgaben && (!tr || tr.geloescht || !tr.rechnung)){ nicht.push(...frueher.map(s => `${kurzName(s)} (die Rechnung dieser Mitteilung ist inzwischen zurückgenommen)`)); frisch.aufgaben = null; }
     for (const s0 of frisch.aufgaben ? frueher : []){
       const s = frisch.aufgaben.find(x => x.id === s0.id), dir = frisch.dir;
       // Nur die Vormerkung, die beim Öffnen der Rückfrage galt: inzwischen auf „jetzt“ und wieder „später“ gestellt → nicht mitnehmen (Bastis Prüffall #19)
@@ -950,6 +962,8 @@ async function mitZuruecknehmen(p, traegerId, frueher){
   try{
     const frisch = await frischLesen(p);   // Codex #19: selbst frisch lesen
     if (!frisch.aufgaben) fehler.push(...frueher.map(s => `${kurzName(s)} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`));
+    const tr = frisch.aufgaben && frisch.aufgaben.find(x => x.id === traegerId);   // inzwischen wieder abgerechnet? Dann nichts zurücksetzen.
+    if (tr && tr.rechnung){ nicht.push(...frueher.map(kurzName)); frisch.aufgaben = null; }
     for (const s0 of frisch.aufgaben ? frueher : []){
       const s = frisch.aufgaben.find(x => x.id === s0.id), dir = frisch.dir;
       if (!s || s.geloescht || !s.rechnung || s.rechnung.mit !== traegerId){ nicht.push(kurzName(s0)); continue; }

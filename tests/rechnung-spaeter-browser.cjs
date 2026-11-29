@@ -5,7 +5,8 @@
 //  C. Ja → zwei Vermerke (mit), Verlauf „Rechnung ✓ (mit der 2. Mitteilung)“
 //  D. frühere inzwischen auf „jetzt“ gestellt → nicht mitgehakt, genannt; D2 (Bastis Prüffall): inzwischen auf „jetzt“ und wieder zurück
 //     auf „später“ gestellt → das alte „Ja“ hakt sie nicht mit ab, die aktuelle Rechnung bleibt vermerkt, Hinweis zur Prüfung;
-//     D3 (Codex #19): Lesen nach dem Vermerk der aktuellen Rechnung scheitert → niemand wird mitgehakt, Hinweis
+//     D3 (Codex #19): Lesen nach dem Vermerk der aktuellen Rechnung scheitert → niemand wird mitgehakt, Hinweis;
+//     D4: Knöpfe bleiben gesperrt, bis auch die frühere geschrieben ist; D5: aktuelle Rechnung in einem anderen Fenster zurückgenommen → niemand mitgehakt
 //  E. Erinnerung: Vormerkung vor 9 Wochen ohne Träger → zurück in „Rechnung schreiben“ mit gelber Zeile, „Wieder später“; mit Träger bleibt sie später
 //  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
 //  H. (Codex #19) Rechnung des Trägers zurückgenommen → die mitgehakte frühere wieder „später“, Träger zeigt wieder „gilt auch für“
@@ -80,7 +81,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -91,6 +92,8 @@ let browser, server, altRoot = '';
   const [i1] = await anlegen(I, { n: 2 });
   const [d21, d22] = await anlegen(D2, { n: 2 });
   const [d31, d32] = await anlegen(D3, { n: 2 });
+  const [d41] = await anlegen(D4, { n: 2 });
+  const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
   await handVermerk(E2, { aufgabe: e21, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -314,6 +317,40 @@ let browser, server, altRoot = '';
   await neuLesen();
   assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0129').count(), 1, 'die 1. bleibt unter „Rechnung später“');
   ok('D3: Lesen nach dem Vermerk scheitert → niemand mitgehakt, frühere bleibt „später“, Hinweis');
+  const vorbereiten = async (nr) => {
+    const k1 = karte('section.rechnung', `1._Mitteilung_${nr}`);
+    await aufklappen(k1); await k1.locator('button[data-akt="spaeter"]').click();
+    await page.locator('#g-spaeter .karte .titel', { hasText: `1._Mitteilung_${nr}` }).waitFor({ state: 'attached' }); await fertig();
+    const k2 = karte('section.rechnung', `2._Mitteilung_${nr}`);
+    await aufklappen(k2); await k2.locator('button.gut[data-s="rechnung"]').click();
+    await page.locator('#dlgMit[open]').waitFor();
+  };
+  // D4: der Vermerk an der früheren dauert – solange sind alle Haken-Knöpfe gesperrt
+  await vorbereiten('26.0130');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken;
+    window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { if (v.mit){ window.__mitLaeuft = true; await new Promise(r => setTimeout(r, 1200)); } return schreib(d, v); }; });
+  await page.locator('#mitJa').click();
+  await page.waitForFunction(() => window.__mitLaeuft);
+  assert.equal(await page.evaluate(() => [...document.querySelectorAll('#liste button[data-s], #liste button[data-akt]')].every(b => b.disabled)), true, 'gesperrt, solange die frühere geschrieben wird');
+  await karte('#g-erledigt', '1._Mitteilung_26.0130').waitFor({ state: 'attached' }); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.deepEqual((await vermerke(D4)).filter(v => v.schritt === 'rechnung' && v.wert).map(v => v.aufgabe === d41 ? 'mit' : 'eigen'), ['eigen', 'mit']);
+  ok('D4: Knöpfe bleiben gesperrt, bis auch die frühere Mitteilung vermerkt ist');
+  // D5: direkt nach dem Vermerk nimmt eine Kollegin die aktuelle Rechnung zurück (anderes Fenster)
+  await vorbereiten('26.0131');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken;
+    window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => { const r = await schreib(d, v);
+      if (v.schritt === 'rechnung' && v.wert !== false && !v.mit && v.von !== 'Ben'){ await new Promise(x => setTimeout(x, 15)); await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', wert: false, von: 'Ben' }); }
+      return r; }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'inzwischen zurückgenommen' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Nicht mitgehakt: 1\. Mitteilung \(die Rechnung dieser Mitteilung ist inzwischen zurückgenommen\)/);
+  assert.ok(!(await vermerke(D5)).some(v => v.aufgabe === d51 && v.schritt === 'rechnung' && v.wert), 'die 1. ist nicht abgerechnet');
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0131').count(), 1);
+  ok('D5: aktuelle Rechnung inzwischen zurückgenommen → niemand mitgehakt, frühere bleibt „später“');
 
   // ---------- E ----------
   const kE = karte('section.rechnung', '1._Mitteilung_26.0124');
