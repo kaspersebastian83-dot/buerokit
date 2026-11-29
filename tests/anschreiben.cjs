@@ -131,5 +131,25 @@ const E = (gruppe, ...zeilen) => ({ id: 'e' + Math.random().toString(36).slice(2
     assert.equal(A.anschreibenTitel('M/Anschreiben_Gutachten_Muster AG.docx', 'Gutachten'), 'Anschreiben · Muster AG');
   });
 
+  await ok('1.11.0 Mehrere Einträge zur selben Datei: der neueste gilt; Titel aus dem Eintrag (BerichtKit 1.28.0, je Mitteilung), sonst wie 1.10.0', () => {
+    const alt = require('./fixtures/anschreiben-1.10.0.js')   // unverändert aus BüroKit 1.10.0;
+    const e1 = { ...bk.berichte[0], am: '2026-11-05T09:00:00.000Z', datum: '2026-11-05' };
+    const e2 = { ...bk.berichte[0], am: '2026-11-07T09:00:00.000Z', datum: '2026-11-07', anlagenListe: [{ nr: 1, art: 'bilddoku', titel: 'Bilddokumentation', dateien: ['Fotos/b.pdf'] }] };
+    for (const liste of [[e1, e2], [e2, e1]]) {
+      const m = A.modell({ ...basis, an: AG, bk: { ...bk, berichte: liste } });
+      assert.equal(m.absaetze[0], 'anbei übersenden wir Ihnen unsere 1. Mitteilung vom 07.11.2026 mit dem Sanierungsvorschlag zum oben genannten Brandschaden.', 'der neuere');
+      assert.deepEqual(m.anlagen, ['1. Mitteilung vom 07.11.2026', 'Anlage 1: Bilddokumentation']);
+    }
+    const gleich = A.modell({ ...basis, an: AG, bk: { ...bk, berichte: [{ ...e1, am: e2.am }, e2] } });
+    assert.match(gleich.absaetze[0], /vom 07\.11\.2026/, 'gleich alt: der spätere in der Liste');
+    const t = A.modell({ ...basis, an: AG, bk: { ...bk, berichte: [{ ...e1, titel: 'Untersuchungsbericht' }, { ...e2, titel: 'Untersuchungsbericht', mitteilung: 2, datei: '2. Mitteilung.docx' }] } });
+    assert.equal(t.betreff, '1. Mitteilung – Untersuchungsbericht (Brandschaden)', 'Titel des Eintrags vor dem des Projekts');
+    assert.equal(A.modell({ ...basis, an: AG, bk: { ...bk, berichte: [{ ...e1, titel: 'Quatsch' }] } }).betreff, '1. Mitteilung – Sanierungsvorschlag (Brandschaden)', 'unbekannter Titel: wie 1.10.0');
+    // ohne „titel“ und mit einem Eintrag: byte-gleich mit 1.10.0
+    for (const o of [{ an: AG }, { an: VN }, { an: SV }, { an: AG, bk: { ...bk, form: { brand: { titel: 'Untersuchungsbericht' } } } }, { an: AG, bk: null, pj: {} },
+      { an: AG, bk: { ...bk, berichte: [e1] } }, { an: AG, aufgabe: { ...aufgabe, word: 'Mitteilungen/3. Mitteilung.docx' } }])
+      assert.equal(JSON.stringify(A.modell({ ...basis, ...o })), JSON.stringify(alt.modell({ ...basis, ...o })));
+  });
+
   console.log(`${n} Prüfungen bestanden`);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -120,11 +120,21 @@ function unterzeichner(o) {
   return person(cfg, ma, k) || { kuerzel: '', name: '', rolle: 'Sachverständige(r)' };
 }
 
-/** Eintrag in _BerichtKit.json → berichte[] zur Word-Datei der Aufgabe (sonst der zuletzt gespeicherte). */
+/** Eintrag in _BerichtKit.json → berichte[] zur Word-Datei der Aufgabe – bei mehreren der neueste (Feld `am`, gleich alt: der spätere in der Liste). */
 function berichtEintrag(bk, word) {
   const b = (bk && Array.isArray(bk.berichte) ? bk.berichte : []).filter(x => x && typeof x === 'object');
   const w = base(word).normalize('NFC').toLowerCase();
-  return (w && b.find(x => base(x.datei).normalize('NFC').toLowerCase() === w)) || null;
+  if (!w) return null;
+  const zeit = x => { const t = Date.parse(x && x.am); return Number.isFinite(t) ? t : -Infinity; };
+  let r = null;
+  for (const x of b) if (base(x.datei).normalize('NFC').toLowerCase() === w && (!r || zeit(x) >= zeit(r))) r = x;
+  return r;
+}
+const BRAND_TITEL = ['Sanierungsvorschlag', 'Untersuchungsbericht'];
+/** Titel des Brandberichts: der des Eintrags (BerichtKit ab 1.28.0, je Mitteilung), sonst der des Projekts, sonst „Sanierungsvorschlag“. */
+function brandTitelVon(bk, e) {
+  if (e && BRAND_TITEL.includes(s(e.titel))) return s(e.titel);
+  return BRAND_TITEL.includes(s(bk.form && bk.form.brand && bk.form.brand.titel)) ? bk.form.brand.titel : 'Sanierungsvorschlag';
 }
 
 /** Anlagen des Briefs: zuerst die Mitteilung, dann ihre Anlagen (aus BerichtKit, sonst aus der Übergabe). */
@@ -168,7 +178,7 @@ function modell(o) {
   const e = berichtEintrag(bk, a.word);
   const n = +((e && e.mitteilung) || (/^(\d+)[._\s]*Mitteilung/i.exec(base(a.word)) || [])[1] || 1) || 1;
   const art = s((e && e.art) || bk.art).toLowerCase();
-  const brandTitel = ['Sanierungsvorschlag', 'Untersuchungsbericht'].includes(s(bk.form && bk.form.brand && bk.form.brand.titel)) ? bk.form.brand.titel : 'Sanierungsvorschlag';
+  const brandTitel = brandTitelVon(bk, e);
   const vom = e && deDatum(e.datum) ? ' vom ' + deDatum(e.datum) : '';
   const betreff = art === 'brand' ? TEXTE.betreff.brand(n, brandTitel) : art === 'asbest' ? TEXTE.betreff.asbest(n) : TEXTE.betreff.sonst(n);
   const einleitung = art === 'brand' ? TEXTE.einleitung.brand(n, vom, brandTitel) : art === 'asbest' ? TEXTE.einleitung.asbest(n, vom) : TEXTE.einleitung.sonst(n, vom);
