@@ -915,7 +915,10 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     let dir = null; try{ dir = await S.archiv.getDirectoryHandle(p); }catch(e){ fehler.push(...frueher.map(s => `${kurzName(s)} (${e.message})`)); }
     for (const s0 of dir ? frueher : []){
       const s = S.aufgaben.find(x => x.id === s0.id);   // nach dem Vermerk des Trägers frisch gelesen (vermerk → projektNeu)
-      const grund = !s || s.geloescht ? 'inzwischen entfernt' : s.projekt.name !== p ? 'anderes Projekt' : s.rechnung ? 'inzwischen abgerechnet' : !s.rechnungSpaeter ? 'inzwischen auf „jetzt“ gestellt' : '';
+      // Nur die Vormerkung, die beim Öffnen der Rückfrage galt: inzwischen auf „jetzt“ und wieder „später“ gestellt → nicht mitnehmen (Bastis Prüffall #19)
+      const gleich = s && s.rechnungSpaeter && s0.rechnungSpaeter && s.rechnungSpaeter.zeit === s0.rechnungSpaeter.zeit && s.rechnungSpaeter.von === s0.rechnungSpaeter.von;
+      const grund = !s || s.geloescht ? 'inzwischen entfernt' : s.projekt.name !== p ? 'anderes Projekt' : s.rechnung ? 'inzwischen abgerechnet' : !s.rechnungSpaeter ? 'inzwischen auf „jetzt“ gestellt'
+        : !gleich ? 'inzwischen geändert und neu auf „später“ gestellt – bitte prüfen, ob sie mit dieser Rechnung abgerechnet ist' : '';
       if (grund){ nicht.push(`${kurzName(s0)} (${grund})`); continue; }
       try{ await B.vermerken(dir, { aufgabe: s.id, schritt: 'rechnung', wert: true, von: ich(), mit: traegerId, ...(stand ? { stand } : {}) }); ok.push(kurzName(s)); }
       catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
