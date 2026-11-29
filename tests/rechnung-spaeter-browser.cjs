@@ -1,0 +1,264 @@
+// 1.12.0 Rechnung „später – mit der nächsten Mitteilung“ im echten Browser (OPFS, erfundene Daten):
+//  A. Projekt mit einer Übergabe ohne „später“: Karten wie 1.11.0 (Git-Historie, gleiche Adresse), Öffnen schreibt keine Datei, nur der neue Knopf
+//  B. Später-Knopf → Gruppe „Rechnung später“, Kachel zählt sie nicht; Träger „gilt auch für“; Abbrechen (kein Vermerk), Nein (einer), danach
+//     „frühere Rechnung“ mit Stand an der Später-Karte
+//  C. Ja → zwei Vermerke (mit), Verlauf „Rechnung ✓ (mit der 2. Mitteilung)“
+//  D. frühere inzwischen auf „jetzt“ gestellt → nicht mitgehakt, genannt
+//  E. Erinnerung: Vormerkung vor 9 Wochen ohne Träger → zurück in „Rechnung schreiben“ mit gelber Zeile, „Wieder später“; mit Träger bleibt sie später
+//  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
+//  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
+// node tests/rechnung-spaeter-browser.cjs [chromium]   (braucht die Git-Historie bis 1.11.0, in CI fetch-depth 0)
+const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const playwright = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const root = path.join(__dirname, '..'), browserName = process.argv[2] || 'chromium', STAND_1_11 = '7c6ceb9';
+let browser, server, altRoot = '';
+(async () => {
+  try{
+    altRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'buerokit-1.11.0-'));
+    execFileSync('sh', ['-c', `git -C "${root}" archive ${STAND_1_11} | tar -x -C "${altRoot}"`]);
+  }catch(e){ if (process.env.GIT_HISTORIE_PFLICHT) throw Error('BüroKit 1.11.0 nicht aus der Git-Historie: ' + e.message); altRoot = ''; console.log('(BüroKit 1.11.0 nicht in der Git-Historie – Vergleich übersprungen)'); }
+  server = http.createServer((req, res) => {
+    const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const [base, rel] = u.startsWith('/alt/') && altRoot ? [altRoot, u.slice(5)] : u.startsWith('/neu/') ? [root, u.slice(5)] : [null, ''];
+    const file = base && path.join(base, rel || 'index.html');
+    if (!file || !file.startsWith(base + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()){ res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'content-type': file.endsWith('.html') ? 'text/html; charset=utf-8' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.svg') ? 'image/svg+xml' : file.endsWith('.png') ? 'image/png' : 'application/octet-stream' });
+    res.end(fs.readFileSync(file));
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  const url = p => `http://127.0.0.1:${server.address().port}${p}`;
+  browser = await playwright[browserName].launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+  await ctx.addInitScript(() => { try{ localStorage.setItem('buerokit-ich', 'Nad'); }catch(e){} window.showDirectoryPicker = async () => navigator.storage.getDirectory(); });
+  const errors = [], dialoge = [];
+  const seite = async p => { const pg = await ctx.newPage(); pg.on('pageerror', e => errors.push(p + ': ' + e.message)); pg.on('dialog', d => { dialoge.push(d.message()); d.accept(); }); await pg.goto(url(p)); return pg; };
+  const ok = s => console.log(`OK ${browserName}: ${s}`);
+  const page = await seite('/neu/index.html');
+  await page.waitForFunction(() => window.BueroAufgaben);
+
+  // ---------- erfundene Projekte ----------
+  const anlegen = (name, o) => page.evaluate(async ([name, o]) => {
+    const B = window.BueroAufgaben, r = await navigator.storage.getDirectory();
+    const put = async (d, n, t) => { const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); };
+    await put(r, '_Spektron-Mitarbeiter.json', JSON.stringify({ format: 'spektron-mitarbeiter', version: 1, personen: [{ ordnerKuerzel: 'Nad', appKuerzel: 'Nad', name: 'Nadine Test', aktiv: true }, { ordnerKuerzel: 'Ka', appKuerzel: 'Ka', name: 'Dr. Sebastian Test', aktiv: true }, { ordnerKuerzel: 'Ben', appKuerzel: 'Ben', name: 'Ben Test', aktiv: true }] }));
+    const p = await r.getDirectoryHandle(name, { create: true }), nr = name.slice(0, 7), ids = [];
+    const m = await p.getDirectoryHandle('Mitteilungen', { create: true });
+    for (let i = 1; i <= o.n; i++){
+      await put(m, `${i}._Mitteilung_${nr}.docx`, 'Synthetic placeholder');
+      const a = await B.aufgabeAnlegen(p, { art: 'gutachten', titel: 'Gutachten', von: 'Ka', word: `Mitteilungen/${i}._Mitteilung_${nr}.docx`,
+        empfaenger: [{ gruppe: 'versicherung', label: 'Auftraggeber', details: 'Muster Versicherung AG\nMusterweg 5' }], anlagen: [`Fotos/Bilddokumentation_${nr}.pdf`] });
+      ids.push(a.id);
+      if (i <= (o.versandt ?? o.n)) for (const s of ['gegenlesen', 'pdf']) await B.vermerken(p, { aufgabe: a.id, schritt: s, von: 'Nad' });
+      if (i <= (o.versandt ?? o.n)) await B.vermerken(p, { aufgabe: a.id, schritt: 'versand', empfaenger: a.empfaenger[0].id, von: 'Nad', datum: '2026-11-29' });
+      await new Promise(res => setTimeout(res, 15));
+    }
+    if (o.stand !== false) await put(await p.getDirectoryHandle('Abrechnung', { create: true }), `${nr}_Aufwand_2026-08-16.json`, JSON.stringify({ format: 'aufwandkit-stand', version: 1, projekt: name,
+      erstellt: '2026-08-16T10:00:00.000Z', von: 'Ka', titel: [{ nr: 1, text: 'Ortstermin\nZeitaufwand', zeilen: [{ nr: '1.001', text: 'Sachverständiger', menge: 3.5, einheit: 'Std.' }] }], hinweise: [], netto: null, quellen: [] }));
+    return ids;
+  }, [name, o]);
+  const mod = (name, f, arg) => page.evaluate(async ([name, f, arg]) => { const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(name); return window.BueroAufgaben[f](p, arg); }, [name, f, arg]);
+  const handVermerk = (name, o) => page.evaluate(async ([name, o]) => {
+    const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(name), id = crypto.randomUUID();
+    const v = await (await p.getDirectoryHandle('_Buero', { create: true })).getDirectoryHandle('vermerke', { create: true });
+    const w = await (await v.getFileHandle(id + '.json', { create: true })).createWritable();
+    await w.write(JSON.stringify({ format: 'spektron-buerokit', version: 1, typ: 'vermerk', id, von: 'Nad', ...o }, null, 1) + '\n'); await w.close();
+  }, [name, o]);
+  const dateien = name => page.evaluate(async name => {
+    const out = {}, p = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
+    const lauf = async (d, pre) => { for await (const [n, h] of d.entries()){ if (h.kind === 'directory') await lauf(h, pre + n + '/'); else out[pre + n] = await (await h.getFile()).text(); } };
+    await lauf(p, ''); return out;
+  }, name);
+  const vermerke = async name => Object.entries(await dateien(name)).filter(([k]) => k.startsWith('_Buero/vermerke/')).map(([, t]) => JSON.parse(t)).sort((a, b) => a.zeit.localeCompare(b.zeit));
+  const neuLesen = async (pg = page) => { await pg.evaluate(() => { document.querySelector('[data-menue="neu"]').click(); }); await pg.waitForFunction(() => /aktualisiert/.test(document.getElementById('stand').textContent)); await pg.waitForTimeout(300); };
+  const fertig = (pg = page) => pg.waitForFunction(() => !document.querySelector('#liste button[data-s]:disabled, #liste button[data-akt]:disabled'));
+  const kachel = async (pg = page) => (await pg.locator('#kacheln').innerText()).replace(/\s+/g, ' ');
+  const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
+  const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
+
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  await anlegen(A, { n: 1 });
+  const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
+  const [c1, c2] = await anlegen(C, { n: 2 });
+  const [d1, d2] = await anlegen(D, { n: 2 });
+  const [e1] = await anlegen(E, { n: 1 });
+  const [e21] = await anlegen(E2, { n: 2, versandt: 1 });
+  await anlegen(F, { n: 2, stand: false });
+  const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
+  await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
+  await handVermerk(E2, { aufgabe: e21, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
+  const vorherA = await dateien(A);
+
+  await page.locator('#btnArchiv2').click();
+  await page.locator('.karte').first().waitFor();
+  await page.waitForTimeout(400);
+
+  // ---------- A ----------
+  const kartenText = async (pg, name) => (await pg.locator('.karte', { hasText: name.slice(0, 7) }).allInnerTexts()).map(t => t.replace(/\s+/g, ' '));
+  const aNeu = await kartenText(page, A);
+  assert.equal(aNeu.length, 1); assert.match(aNeu[0], /^26\.0120 Einmal Dr\. Sebastian Test versandt \S+ \d\d\.\d\d\. 1\._Mitteilung_26\.0120 ✓ Gegenlesen ✓ PDF ✓ Versand 4 Rechnung Rechnung schreiben →$/);
+  const kA = karte('section.rechnung', '26.0120');
+  await aufklappen(kA);
+  await kA.locator('.abr', { hasText: 'Sachverständiger' }).waitFor();
+  assert.equal(await kA.locator('button[data-akt="spaeter"]').innerText(), 'Später – mit der nächsten Mitteilung');
+  assert.equal(await kA.locator('[data-fruehere], [data-gilt-auch], [data-spaeter-stand]').count(), 0, 'eine Übergabe: keine neue Zeile');
+  assert.deepEqual(await dateien(A), vorherA, 'Öffnen und Aufklappen schreibt keine Datei');
+  if (altRoot){
+    const alt = await seite('/alt/index.html');
+    await alt.locator('.karte').first().waitFor(); await alt.waitForTimeout(400);
+    assert.match(await alt.locator('#menueVersion').innerText(), /1\.11\.0/);
+    assert.deepEqual(await kartenText(alt, A), aNeu, 'Karte wie BüroKit 1.11.0');
+    await alt.close();
+  }
+  ok('A: eine Übergabe ohne „später“ – Karte wie 1.11.0, Öffnen schreibt nichts, nur der neue Knopf');
+
+  // ---------- B ----------
+  const kB1 = karte('section.rechnung', '1._Mitteilung_26.0121');
+  const vor = await kachel();
+  assert.match(vor, /(\d+) Rechnung schreiben/);
+  const nVor = +/(\d+) Rechnung schreiben/.exec(vor)[1];
+  await aufklappen(kB1);
+  dialoge.length = 0;
+  await kB1.locator('button[data-akt="spaeter"]').click();
+  await karte('#g-spaeter', '1._Mitteilung_26.0121').waitFor({ state: 'attached' });
+  await fertig();
+  assert.match(dialoge[0], /^Die Rechnung für die 1\. Mitteilung kommt dann mit der nächsten Mitteilung dieses Projekts\. BüroKit erinnert dich nach 8 Wochen, falls keine kommt\.$/);
+  assert.equal(+/(\d+) Rechnung schreiben/.exec(await kachel())[1], nVor - 1, 'Kachel zählt die Später-Karte nicht');
+  assert.match(await page.locator('#g-spaeter > summary').textContent(), /^Rechnung später \(2\)$/, 'mit 26.0125 (Träger da)');
+  assert.equal(await page.evaluate(() => document.getElementById('g-spaeter').open), false, 'zugeklappt');
+  await page.locator('#g-spaeter > summary').click();
+  const sB1 = karte('#g-spaeter', '1._Mitteilung_26.0121');
+  assert.match((await sB1.innerText()).replace(/\s+/g, ' '), /später · seit \d\d\.\d\d\.[\s\S]*wartet auf die Rechnung der 2\. Mitteilung \(beim Büro seit \d\d\.\d\d\.\) – vorgemerkt von Nadine Test[\s\S]*Rechnung später[\s\S]*Doch jetzt abrechnen/);
+  const vB = await vermerke(Bp);
+  assert.deepEqual(Object.keys(vB.at(-1)), ['format', 'version', 'typ', 'id', 'aufgabe', 'zeit', 'von', 'schritt', 'wert', 'spaeter']);
+  assert.equal(vB.at(-1).aufgabe, b1); assert.equal(vB.at(-1).spaeter, true); assert.equal(vB.at(-1).wert, false);
+  // Zustand gemerkt
+  await page.reload(); await page.locator('.karte').first().waitFor(); await page.waitForTimeout(300);
+  assert.equal(await page.evaluate(() => document.getElementById('g-spaeter').open), true, 'Aufklappen im Browser gemerkt');
+  // 2. Mitteilung versandt → Träger
+  const [e2b] = (await mod(Bp, 'projektLesen')).aufgaben.filter(a => a.id === b2).map(a => a.empfaenger);
+  for (const s of ['gegenlesen', 'pdf']) await mod(Bp, 'vermerken', { aufgabe: b2, schritt: s, von: 'Nad' });
+  await mod(Bp, 'vermerken', { aufgabe: b2, schritt: 'versand', empfaenger: e2b[0].id, von: 'Nad', datum: '2026-11-29' });
+  await neuLesen();
+  const kB2 = karte('section.rechnung', '2._Mitteilung_26.0121');
+  await aufklappen(kB2);
+  assert.match((await kB2.locator('[data-gilt-auch]').innerText()), /^Diese Rechnung gilt auch für: 1\. Mitteilung \(später vorgemerkt am \d\d\.\d\d\. von Nadine Test\)\.$/);
+  assert.match((await karte('#g-spaeter', '1._Mitteilung_26.0121').innerText()).replace(/\s+/g, ' '), /wartet auf die Rechnung der 2\. Mitteilung/);
+  const n0 = (await vermerke(Bp)).length;
+  await kB2.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  assert.equal(await page.locator('#mitTitel').innerText(), 'Gilt diese Rechnung auch für die 1. Mitteilung?');
+  assert.deepEqual(await page.locator('#dlgMit .knoepfe button').allInnerTexts(), ['Abbrechen', 'Nein, nur diese Mitteilung', 'Ja, auch für die 1. Mitteilung']);
+  await page.locator('#mitAbbrechen').click(); await fertig();
+  assert.equal((await vermerke(Bp)).length, n0, 'Abbrechen: kein Vermerk');
+  await kB2.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  await page.locator('#mitNein').click();
+  await karte('#g-erledigt', '2._Mitteilung_26.0121').waitFor({ state: 'attached' }); await fertig();
+  const vB2 = await vermerke(Bp);
+  assert.equal(vB2.length, n0 + 1, 'Nein: ein Vermerk'); assert.equal(vB2.at(-1).aufgabe, b2); assert.equal('mit' in vB2.at(-1), false); assert.equal(vB2.at(-1).stand, 'Abrechnung/26.0121_Aufwand_2026-08-16.json');
+  const sB1b = karte('#g-spaeter', '1._Mitteilung_26.0121');
+  assert.match((await sB1b.innerText()).replace(/\s+/g, ' '), /kommt mit der nächsten Mitteilung – vorgemerkt von Nadine Test/);
+  await aufklappen(sB1b);
+  assert.match((await sB1b.locator('[data-fruehere]').innerText()).replace(/\s+/g, ' '),
+    /^Zu diesem Projekt gibt es schon eine Rechnung: 2\. Mitteilung, vermerkt am \d\d\.\d\d\.\d{4} von Nadine Test, nach den Angaben vom 16\.08\.2026\. Die Positionen unten sind das ganze Projekt – bitte nur abrechnen, was noch nicht berechnet ist\.$/);
+  ok('B: Später-Knopf → Gruppe (Kachel zählt nicht, zugeklappt, gemerkt); Träger „gilt auch für“; Abbrechen kein Vermerk, Nein einer; „frühere Rechnung“ mit Stand');
+
+  // ---------- C ----------
+  const kC1 = karte('section.rechnung', '1._Mitteilung_26.0122');
+  await aufklappen(kC1);
+  await kC1.locator('button[data-akt="spaeter"]').click();
+  await karte('#g-spaeter', '1._Mitteilung_26.0122').waitFor({ state: 'attached' }); await fertig();
+  const kC2 = karte('section.rechnung', '2._Mitteilung_26.0122');
+  await aufklappen(kC2);
+  const nC = (await vermerke(C)).length;
+  await kC2.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  await page.locator('#mitJa').click();
+  await karte('#g-erledigt', '1._Mitteilung_26.0122').waitFor({ state: 'attached' }); await fertig();
+  const vC = await vermerke(C);
+  assert.equal(vC.length, nC + 2, 'Ja: zwei Vermerke');
+  const [eigen, mit] = vC.slice(-2);
+  assert.equal(eigen.aufgabe, c2); assert.equal('mit' in eigen, false);
+  assert.equal(mit.aufgabe, c1); assert.equal(mit.mit, c2); assert.equal(mit.wert, true); assert.equal(mit.stand, 'Abrechnung/26.0122_Aufwand_2026-08-16.json');
+  assert.ok(eigen.zeit <= mit.zeit, 'zuerst der eigene Vermerk');
+  assert.match(await page.locator('#hinweise').innerText(), /Rechnung vermerkt – auch für die 1\. Mitteilung\./);
+  assert.equal(await karte('#g-spaeter', '26.0122').count(), 0);
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eC1 = karte('#g-erledigt', '1._Mitteilung_26.0122');
+  await aufklappen(eC1);
+  assert.match(await eC1.locator('.ampel.ok').first().innerText(), /✓ Rechnung geschrieben – Nadine Test, .* \(mit der 2\. Mitteilung\)/);
+  await eC1.locator('.verlauf summary').click();
+  assert.match(await eC1.locator('.verlauf').innerText(), /Rechnung später \(mit der nächsten Mitteilung\)[\s\S]*Rechnung ✓ \(mit der 2\. Mitteilung\)/);
+  ok('C: „Ja, auch für die 1. Mitteilung“ → zwei Vermerke (eigener zuerst, dann mit), Verlauf und Haken nennen die 2. Mitteilung');
+
+  // ---------- D ----------
+  const kD1 = karte('section.rechnung', '1._Mitteilung_26.0123');
+  await aufklappen(kD1);
+  await kD1.locator('button[data-akt="spaeter"]').click();
+  await karte('#g-spaeter', '1._Mitteilung_26.0123').waitFor({ state: 'attached' }); await fertig();
+  const kD2 = karte('section.rechnung', '2._Mitteilung_26.0123');
+  await aufklappen(kD2);
+  await kD2.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  await mod(D, 'vermerken', { aufgabe: d1, schritt: 'rechnung', wert: false, von: 'Ben' });   // Kollegin stellt die 1. inzwischen auf „jetzt“
+  const nD = (await vermerke(D)).length;
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'Nicht mitgehakt' }).waitFor(); await fertig();
+  assert.match(await page.locator('#hinweise').innerText(), /Nicht mitgehakt: 1\. Mitteilung \(inzwischen auf „jetzt“ gestellt\)/);
+  const vD = await vermerke(D);
+  assert.equal(vD.length, nD + 1, 'nur der eigene Vermerk'); assert.equal(vD.at(-1).aufgabe, d2);
+  assert.ok(await karte('section.rechnung', '1._Mitteilung_26.0123').count(), '1. steht wieder unter „Rechnung schreiben“');
+  ok('D: frühere inzwischen geändert → nicht mitgehakt, in der Meldung genannt');
+
+  // ---------- E ----------
+  const kE = karte('section.rechnung', '1._Mitteilung_26.0124');
+  assert.match((await kE.locator('[data-erinnerung]').innerText()).replace(/\s+/g, ' '), /^Später vorgemerkt am \d\d\.\d\d\.\d{4}, seit 8 Wochen keine weitere Mitteilung – jetzt abrechnen oder wieder später\?/);
+  assert.equal(await karte('#g-spaeter', '26.0124').count(), 0);
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0125').count(), 1, 'mit Träger: bleibt „später“, auch nach 9 Wochen');
+  assert.equal(await page.locator('[data-erinnerung]', { hasText: '' }).count(), 1);
+  const vorE = await dateien(E);
+  await neuLesen();
+  assert.deepEqual(await dateien(E), vorE, 'Anzeigen der Erinnerung schreibt nichts');
+  const nE = +/(\d+) Rechnung schreiben/.exec(await kachel())[1];
+  await karte('section.rechnung', '1._Mitteilung_26.0124').locator('button[data-akt="wiederSpaeter"]').click();
+  await karte('#g-spaeter', '1._Mitteilung_26.0124').waitFor({ state: 'attached' }); await fertig();
+  assert.equal(+/(\d+) Rechnung schreiben/.exec(await kachel())[1], nE - 1);
+  const vE = await vermerke(E);
+  assert.equal(vE.at(-1).spaeter, true); assert.ok(vE.at(-1).zeit > neunWochen);
+  ok('E: Erinnerung nach 8 Wochen ohne Träger (gelbe Zeile, Kachel zählt), Anzeigen schreibt nichts; „Wieder später“; mit Träger bleibt sie später');
+
+  // ---------- F ----------
+  const kF1 = karte('section.rechnung', '1._Mitteilung_26.0126');
+  await aufklappen(kF1);
+  dialoge.length = 0;
+  await kF1.locator('button.gut[data-s="rechnung"]').click();
+  await karte('#g-erledigt', '1._Mitteilung_26.0126').waitFor({ state: 'attached' }); await fertig();
+  assert.match(dialoge.join('|'), /keine Rechnungsangaben aus BelegKit/);
+  const kF2 = karte('section.rechnung', '2._Mitteilung_26.0126');
+  await aufklappen(kF2);
+  assert.match((await kF2.locator('[data-fruehere]').innerText()).replace(/\s+/g, ' '), /^Zu diesem Projekt gibt es schon eine Rechnung: 1\. Mitteilung, vermerkt am \d\d\.\d\d\.\d{4} von Nadine Test, ohne Angaben aus BelegKit\./);
+  // später und „Doch jetzt abrechnen“ (B3)
+  await kF2.locator('button[data-akt="spaeter"]').click();
+  await karte('#g-spaeter', '2._Mitteilung_26.0126').waitFor({ state: 'attached' }); await fertig();
+  await karte('#g-spaeter', '2._Mitteilung_26.0126').locator('.unten button[data-akt="jetzt"]').click();
+  await karte('section.rechnung', '2._Mitteilung_26.0126').waitFor({ state: 'attached' }); await fertig();
+  const vF = await vermerke(F);
+  assert.equal(vF.at(-1).wert, false); assert.equal('spaeter' in vF.at(-1), false);
+  await karte('section.rechnung', '2._Mitteilung_26.0126').locator('.verlauf summary').click();
+  assert.match(await karte('section.rechnung', '2._Mitteilung_26.0126').locator('.verlauf').innerText(), /Rechnung später \(mit der nächsten Mitteilung\)[\s\S]*Rechnung wieder jetzt/);
+  ok('F: „frühere Rechnung … ohne Angaben aus BelegKit“; „Doch jetzt abrechnen“ → zurück, Verlauf „Rechnung wieder jetzt“');
+
+  // ---------- G ----------
+  if (altRoot){
+    const alt = await seite('/alt/index.html');
+    await alt.locator('.karte').first().waitFor(); await alt.waitForTimeout(500);
+    for (const n of ['1._Mitteilung_26.0124', '1._Mitteilung_26.0125']) assert.equal(await karte('section.rechnung', n, alt).count(), 1, n + ' in 1.11.0 unter „Rechnung schreiben“');
+    assert.doesNotMatch(await alt.locator('#hinweise').innerText(), /nicht gelesen/);
+    ok('G: BüroKit 1.11.0 zeigt Später-Aufgaben als „Rechnung schreiben“, ohne Fehlerzeile');
+    await alt.close();
+  }
+  assert.doesNotMatch(await page.locator('#hinweise').innerText(), /nicht gelesen werden/);
+  assert.deepEqual(errors, []);
+  console.log('rechnung-spaeter-browser: alle Fälle bestanden');
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => { if (browser) await browser.close(); if (server) server.close(); if (altRoot) fs.rmSync(altRoot, { recursive: true, force: true }); });

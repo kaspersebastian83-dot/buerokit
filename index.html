@@ -89,6 +89,7 @@ section.gruppe.ueberfaellig>h2{color:var(--err)}
 .karte{background:var(--panel);border:1px solid var(--line);border-left:6px solid var(--line2);border-radius:12px;box-shadow:var(--shadow);margin-bottom:10px;padding:14px 18px}
 .karte.rot{border-left-color:var(--err)} .karte.gelb{border-left-color:var(--gelb)} .karte.blau{border-left-color:var(--accent)} .karte.braun{border-left-color:var(--braun)}
 .karte.erledigt{opacity:.75}
+.karte.spaeter{border-left-color:#a58d78;background:var(--panel2)}
 .zeile1{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
 .nr{font-family:var(--mono);font-weight:700}
 .ort{font-weight:700;font-size:17px}
@@ -96,6 +97,7 @@ section.gruppe.ueberfaellig>h2{color:var(--err)}
 .badge{font-size:12.5px;font-weight:600;border-radius:12px;padding:1px 9px;white-space:nowrap}
 .badge.rot{background:var(--err-l);color:var(--err)} .badge.gelb{background:var(--warn-l);color:var(--warn)} .badge.grau{background:var(--panel2);color:var(--muted);border:1px solid var(--line)}
 .badge.gruen{background:var(--ok-l);color:var(--ok)}
+.badge.braun{background:var(--panel);color:var(--braun);border:1px solid var(--braun)}
 .titel{font-size:15.5px;margin-top:2px}
 .meta{color:var(--muted);font-size:13px}
 .unten{display:flex;align-items:center;gap:12px;margin-top:12px;flex-wrap:wrap}
@@ -154,6 +156,11 @@ details.unter[open]>summary{margin-bottom:10px}
 .ampel{font-size:13.5px;margin:2px 0 6px}
 .ampel.ok{color:var(--ok)} .ampel.warn{color:var(--warn)}
 .ampel ul{margin:3px 0 0;padding-left:18px}
+.ampel.info{color:var(--accent-2);font-weight:600}
+.ampel.spaeter{color:var(--braun)}
+.zeile-gelb{background:var(--warn-l);border:1px solid var(--warn-r);border-radius:9px;padding:7px 11px;font-size:13.5px;margin:8px 0}
+.zeile-gelb button{font-size:13px;padding:3px 10px;margin:4px 6px 0 0}
+.aktionen.unter-haken{margin-top:8px}
 .abr{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:4px}
 .abr th,.abr td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .abr th{color:var(--muted);font-weight:600;font-size:12.5px}
@@ -247,6 +254,13 @@ dialog .zeile>label{flex:1 1 200px}
     <div class="knoepfe"><button type="button" id="textAbbrechen">Abbrechen</button><button class="primary" id="textOk" value="ok">Speichern</button></div>
   </form>
 </dialog>
+<dialog id="dlgMit">
+  <form method="dialog" id="formMit">
+    <h3 id="mitTitel"></h3>
+    <p class="meta" id="mitText" style="margin:0"></p>
+    <div class="knoepfe"><button type="button" id="mitAbbrechen">Abbrechen</button><button type="button" id="mitNein">Nein, nur diese Mitteilung</button><button type="button" class="primary" id="mitJa"></button></div>
+  </form>
+</dialog>
 <dialog id="dlgIch">
   <form method="dialog" id="formIch">
     <h3>Wer bist du?</h3>
@@ -297,7 +311,7 @@ dialog .zeile>label{flex:1 1 200px}
 <script src="anschreiben.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.12.0';
 const B = window.BueroAufgaben, R = window.BueroAbrechnung, AS = window.Anschreiben, SO = window.SpektronOrdner;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -491,10 +505,11 @@ function gruppenBilden(liste){
     ueberfaellig: versandOffen.filter(a => a.faellig && a.faellig < t),
     heute: versandOffen.filter(a => a.faellig === t),
     offen: versandOffen.filter(a => !a.faellig || a.faellig > t),
-    rechnung: offen.filter(a => a.erledigt),
+    rechnung: offen.filter(a => a.erledigt && !spaeterWartet(a)),
+    spaeter: offen.filter(a => a.erledigt && spaeterWartet(a)),   // 1.12.0: „Rechnung später“ – kommt mit der nächsten Mitteilung
     erledigt: liste.filter(a => a.abgeschlossen && a.abgeschlossenAm >= woche).sort((a, b) => b.abgeschlossenAm.localeCompare(a.abgeschlossenAm)),
   };
-  for (const k of ['ueberfaellig', 'heute', 'offen', 'rechnung']) g[k].sort((a, b) => (a.faellig || '9999').localeCompare(b.faellig || '9999') || a.erstellt.localeCompare(b.erstellt));
+  for (const k of ['ueberfaellig', 'heute', 'offen', 'rechnung', 'spaeter']) g[k].sort((a, b) => (a.faellig || '9999').localeCompare(b.faellig || '9999') || a.erstellt.localeCompare(b.erstellt));
   return g;
 }
 const GRUPPEN = [['ueberfaellig', '⚠ Überfällig', 'überfällig', 'rot'], ['heute', 'Heute fällig', 'heute fällig', 'gelb'], ['offen', 'Später fällig', 'später fällig', 'blau'],
@@ -508,13 +523,15 @@ function zeichnen(){
   let html = '';
   for (const [k, titel] of GRUPPEN.slice(0, 4)) if (g[k].length) html += `<section class="gruppe ${k}" id="g-${k}"><h2>${titel}</h2>${g[k].map(a => karte(a, k)).join('')}</section>`;
   if (!g.ueberfaellig.length && !g.heute.length && !g.offen.length && !g.rechnung.length)
-    html += `<p class="leer">${S.aufgaben.length ? (S.filter === 'meine' ? 'Für dich ist gerade nichts offen.' : 'Nichts offen – alles erledigt. 🎉') : 'Noch keine Aufgaben. Gutachten kommen aus der Projektzentrale („Ans Büro übergeben“); eigene Aufgaben mit „＋ Neue Aufgabe“.'}</p>`;
+    html += `<p class="leer">${S.aufgaben.length ? (S.filter === 'meine' ? 'Für dich ist gerade nichts offen.' : g.spaeter.length ? 'Gerade nichts zu tun. Unter „Rechnung später“ warten Rechnungen auf die nächste Mitteilung.' : 'Nichts offen – alles erledigt. 🎉') : 'Noch keine Aufgaben. Gutachten kommen aus der Projektzentrale („Ans Büro übergeben“); eigene Aufgaben mit „＋ Neue Aufgabe“.'}</p>`;
+  if (g.spaeter.length) html += `<details class="gruppe" id="g-spaeter"${lsGet('buerokit-spaeter', '') === '1' ? ' open' : ''}><summary>Rechnung später (${g.spaeter.length})</summary>${g.spaeter.map(a => karte(a, 'spaeter')).join('')}</details>`;
   if (g.erledigt.length) html += `<details class="gruppe" id="g-erledigt"${lsGet('buerokit-erledigt', '') === '1' ? ' open' : ''}><summary>Diese Woche erledigt (${g.erledigt.length})</summary>${g.erledigt.map(a => karte(a, 'erledigt')).join('')}</details>`;
   // Fokus auf demselben Bedienelement halten (Neu-Lesen jede Minute, C1)
   const f = document.activeElement, fSel = f && $('liste').contains(f) ? ['a', 's', 'e', 'akt', 'mehr', 'kopie', 'abrKopie', 'abrKopf', 'anschreiben'].filter(k => f.dataset && f.dataset[k] != null).map(k => `[data-${k.replace(/[A-Z]/g, c => '-' + c.toLowerCase())}="${CSS.escape(f.dataset[k])}"]`).join('') : '';
   $('liste').innerHTML = html;
   if (fSel){ const n = $('liste').querySelector(fSel); if (n && !n.disabled) n.focus({ preventScroll: true }); }
   if ($('g-erledigt')) $('g-erledigt').ontoggle = () => lsSet('buerokit-erledigt', $('g-erledigt').open ? '1' : '');
+  if ($('g-spaeter')) $('g-spaeter').ontoggle = () => lsSet('buerokit-spaeter', $('g-spaeter').open ? '1' : '');
   if (S.fehler.length) hinweis('', `${S.fehler.length} Datei${S.fehler.length === 1 ? '' : 'en'} konnte${S.fehler.length === 1 ? '' : 'n'} nicht gelesen werden – die übrigen Aufgaben stimmen. <details><summary>Welche?</summary>${S.fehler.slice(0, 30).map(f => '<div>' + esc(f) + '</div>').join('')}</details>`);
   if (!ich()) hinweis('', 'Bitte unter „Mehr …“ › „Kürzel wählen“ dein Kürzel wählen – dann stehen an jedem Haken Name und Zeit.');
   $('stand').innerHTML = S.gelesen ? 'aktualisiert ' + S.gelesen.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + '<br>läuft von selbst' : '';
@@ -524,10 +541,71 @@ function zeichnen(){
 }
 
 /* Karte */
-const FARBE = { ueberfaellig: 'rot', heute: 'gelb', offen: 'blau', rechnung: 'braun', erledigt: 'erledigt' };
+const FARBE = { ueberfaellig: 'rot', heute: 'gelb', offen: 'blau', rechnung: 'braun', spaeter: 'spaeter', erledigt: 'erledigt' };
 const dis = () => S.schreiben ? ' disabled' : '';
 const da = (a, extra = '') => `data-a="${esc(a.id)}" data-p="${esc(a.projekt.name)}"${extra}`;
 function titelVon(a){ return a.art === 'gutachten' && (!a.titel || a.titel === 'Gutachten') && a.word ? base(berichtVon(a)).replace(/\.docx?$/i, '') : a.titel; }
+/* ---------- Rechnung später – mit der nächsten Mitteilung (1.12.0) ----------
+   „Später“ ist ein Rechnungs-Haken „nein“ mit Kennzeichen (buero-aufgaben.js). Träger = die nächste neuere, nicht entfernte Übergabe
+   desselben Projekts, deren Rechnung noch offen und nicht selbst „später“ ist. Ohne Träger rückt die Karte nach 8 Wochen zurück nach
+   „Rechnung schreiben“ (nur beim Anzeigen gerechnet, nichts wird geschrieben). */
+const SPAETER_WOCHEN = 8;
+const tm = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }); };
+const tagLang = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }); };
+const aufzaehlen = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' und ' + l[l.length - 1];
+/** „1. Mitteilung“ aus dem Namen der Word-Datei (wie die Anschreiben-Zuordnung), ohne Nummer „Übergabe vom 14.08.“ */
+function kurzName(a){ const n = a.word ? AS.wordDateien([], a.word).nr : 0; return n ? `${n}. Mitteilung` : `Übergabe vom ${tm(a.erstellt)}`; }
+const geschwister = a => S.aufgaben.filter(b => b.id !== a.id && b.projekt.name === a.projekt.name && b.art === 'gutachten' && !b.geloescht);
+const nachErstellt = (x, y) => x.erstellt.localeCompare(y.erstellt) || x.id.localeCompare(y.id);
+function traegerVon(s){
+  if (!s.rechnungSpaeter || s.rechnung || s.geloescht) return null;
+  return geschwister(s).filter(b => b.rechnungNoetig && !b.rechnung && !b.rechnungSpaeter && nachErstellt(b, s) > 0).sort(nachErstellt)[0] || null;
+}
+/** Frühere „später“-Übergaben, deren Rechnung mit dieser kommt */
+const mitgetragen = b => b.rechnungNoetig && !b.rechnung && !b.rechnungSpaeter && !b.geloescht
+  ? geschwister(b).filter(s => { const t = traegerVon(s); return !!t && t.id === b.id; }).sort(nachErstellt) : [];
+const erinnern = a => !!a.rechnungSpaeter && !a.rechnung && !traegerVon(a) && Date.now() - Date.parse(a.rechnungSpaeter.zeit) >= SPAETER_WOCHEN * 7 * 864e5;
+const spaeterWartet = a => !!a.rechnungSpaeter && !a.rechnung && !erinnern(a);
+const standTag = stand => { const m = /_Aufwand_(\d{4}-\d{2}-\d{2})/.exec(String(stand || '')); return m ? deDatum(m[1]) : ''; };
+/** Gelbe Zeile: zu diesem Projekt gibt es schon eine Rechnung (andere, nicht entfernte Übergabe mit Rechnungs-Haken) */
+function fruehereHtml(a){
+  const g = geschwister(a), mitR = g.filter(b => b.rechnungNoetig && b.rechnung), ids = new Set(mitR.map(b => b.id));
+  const zeilen = mitR.filter(b => !(b.rechnung.mit && ids.has(b.rechnung.mit))).sort((x, y) => x.rechnung.zeit.localeCompare(y.rechnung.zeit)).map(b => {
+    const auch = mitR.filter(x => x.rechnung.mit === b.id).sort(nachErstellt), mitA = b.rechnung.mit && S.aufgaben.find(x => x.id === b.rechnung.mit);
+    const name = kurzName(b) + (auch.length ? ` (zusammen mit der ${aufzaehlen(auch.map(kurzName))})` : '') + (b.rechnung.mit ? ` (mit der Rechnung ${mitA ? 'der ' + kurzName(mitA) : 'einer anderen Übergabe'})` : '');
+    const st = standTag(b.rechnung.stand);
+    return `${esc(name)}, vermerkt am ${esc(tagLang(b.rechnung.zeit))} von ${esc(nameVon(b.rechnung.von) || b.rechnung.von)}, ${st ? 'nach den Angaben vom ' + esc(st) : 'ohne Angaben aus BelegKit'}`;
+  });
+  let h = zeilen.length ? `<div class="zeile-gelb" data-fruehere>Zu diesem Projekt gibt es schon ${zeilen.length === 1 ? 'eine Rechnung' : zeilen.length + ' Rechnungen'}: ${zeilen.join('; ')}. Die Positionen unten sind das ganze Projekt – bitte nur abrechnen, was noch nicht berechnet ist.</div>` : '';
+  for (const b of g.filter(x => x.alt).sort(nachErstellt)) h += `<div class="zeile-gelb" data-fruehere>Für die Übergabe vom ${esc(tm(b.erstellt))} ist in BüroKit keine Rechnung vermerkt – bitte in MOS'aik nachsehen.</div>`;
+  return h;
+}
+/** Oben im Rechnungs-Schritt: Stand „später“, „gilt auch für“, frühere Rechnung */
+function rechnungVorn(a){
+  if (!a.rechnungNoetig || a.geloescht) return '';
+  let h = '';
+  if (a.rechnungSpaeter && !a.rechnung){
+    const t = traegerVon(a);
+    h += `<div class="ampel spaeter" data-spaeter-stand>⏳ Rechnung später – vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))} von ${esc(nameVon(a.rechnungSpaeter.von) || a.rechnungSpaeter.von)}: kommt mit ${t ? 'der ' + esc(kurzName(t)) : 'der nächsten Mitteilung dieses Projekts'}. <button type="button" class="link" ${da(a, ' data-akt="jetzt"')}${dis()}>Doch jetzt abrechnen</button></div>`;
+  }
+  const mit = mitgetragen(a);
+  if (mit.length) h += `<div class="ampel info" data-gilt-auch>Diese Rechnung gilt auch für: ${mit.map(s => `${esc(kurzName(s))} (später vorgemerkt am ${esc(tm(s.rechnungSpaeter.zeit))} von ${esc(nameVon(s.rechnungSpaeter.von) || s.rechnungSpaeter.von)})`).join(', ')}.</div>`;
+  if (!a.rechnung) h += fruehereHtml(a);
+  return h;
+}
+/** Knopf unter „③ Rechnung geschrieben ✓“ – nur solange die Rechnung offen und nicht schon „später“ ist */
+const spaeterKnopf = a => !a.rechnungNoetig || a.rechnung || a.rechnungSpaeter || a.geloescht ? ''
+  : `<div class="aktionen unter-haken"><button type="button" ${da(a, ' data-akt="spaeter"')} title="Diese Rechnung kommt mit der nächsten Mitteilung dieses Projekts – BüroKit erinnert nach ${SPAETER_WOCHEN} Wochen, falls keine kommt"${dis()}>Später – mit der nächsten Mitteilung</button></div>`;
+/** Zeile in der Karte bei „später“ */
+function spaeterZeile(a){
+  if (!a.rechnungSpaeter || a.rechnung || a.geloescht) return '';
+  const wer = esc(nameVon(a.rechnungSpaeter.von) || a.rechnungSpaeter.von);
+  if (erinnern(a)) return `<div class="zeile-gelb" data-erinnerung>Später vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))}, seit ${SPAETER_WOCHEN} Wochen keine weitere Mitteilung – jetzt abrechnen oder wieder später?<br>
+    <button type="button" class="primary" data-mehr="${esc(a.id)}">Jetzt abrechnen →</button><button type="button" ${da(a, ' data-akt="wiederSpaeter"')}${dis()}>Wieder später</button></div>`;
+  const t = traegerVon(a);
+  return `<div class="meta" data-spaeter-zeile>${t ? `wartet auf die Rechnung der ${esc(kurzName(t))} (beim Büro seit ${esc(tm(t.erstellt))})` : 'kommt mit der nächsten Mitteilung'} – vorgemerkt von ${wer}</div>`;
+}
+
 /** Nächster offener Schritt eines Gutachtens: gegenlesen | pdf | versand | rechnung | '' */
 function naechster(a){
   if (a.art !== 'gutachten' || a.abgeschlossen) return '';
@@ -543,13 +621,13 @@ function wegHtml(a){
   return '<div class="weg">' + schritte.map(([k, label, an], i) => {
     const fertig = !!an, nr = i + 1;
     const cls = fertig ? 'fertig' : k === jetzt ? 'jetzt' : k === 'versand' && v ? 'teil' : '';
-    const zusatz = k === 'versand' && !fertig ? ` <small>${v}/${n}</small>` : '';
+    const zusatz = k === 'versand' && !fertig ? ` <small>${v}/${n}</small>` : k === 'rechnung' && !fertig && a.rechnungSpaeter ? ' <small>später</small>' : '';
     const title = k === 'versand' ? 'Versand je Empfänger – öffnet die Liste' : fertig && an.von ? `${label}: ${nameVon(an.von)} · ${deZeit(an.zeit)} – klicken nimmt den Haken zurück` : `${label} – klicken setzt den Haken`;
     const strich = i ? `<span class="strich${fertig ? ' fertig' : ''}"></span>` : '';
     return `${strich}<button type="button" class="st ${cls}" ${k === 'versand' ? `data-mehr="${esc(a.id)}"` : da(a, ` data-s="${k}" data-wert="${fertig ? '0' : '1'}"`)} title="${esc(title)}"${k === 'versand' ? '' : dis()}><i>${fertig ? '✓' : nr}</i>${label}${zusatz}</button>`;
   }).join('') + '</div>';
 }
-function hauptHtml(a){
+function hauptHtml(a, gruppe){
   const offen = S.offen.has(a.id);
   const details = `<button type="button" class="link" data-mehr="${esc(a.id)}" aria-expanded="${offen}">${offen ? 'zuklappen' : 'Details'}</button>`;
   if (a.art !== 'gutachten'){
@@ -564,6 +642,7 @@ function hauptHtml(a){
     const rest = a.empfaenger.length - Object.keys(a.versand).length;
     return `<button type="button" class="primary" data-mehr="${esc(a.id)}">${Object.keys(a.versand).length ? `Weiter versenden (${rest} offen)` : 'Jetzt versenden'} →</button>`;
   }
+  if (k === 'rechnung' && gruppe === 'spaeter') return `<button type="button" class="primary" ${da(a, ' data-akt="jetzt"')}${dis()}>Doch jetzt abrechnen</button>${details}`;
   if (k === 'rechnung') return offen ? details : `<button type="button" class="primary" data-mehr="${esc(a.id)}">Rechnung schreiben →</button>`;
   return details;
 }
@@ -581,6 +660,7 @@ function karte(a, gruppe){
   if (a.fuer && maNorm(a.fuer) === maNorm(ich()) && !a.abgeschlossen) badges.push('<span class="badge grau">für dich</span>');
   else if (a.fuer && !a.abgeschlossen) badges.push(`<span class="badge grau">für ${esc(nameVon(a.fuer))}</span>`);
   if (a.abgeschlossen) badges.push('<span class="badge gruen">erledigt</span>');
+  if (gruppe === 'spaeter' && a.rechnungSpaeter) badges.push(`<span class="badge braun">später · seit ${esc(tm(a.rechnungSpaeter.zeit))}</span>`);
   const sv = l.kuerzel ? `<span class="sv">${esc(nameVon(l.kuerzel))}</span>` : '';
   const hinweisZeile = a.hinweis ? `<div class="meta">Hinweis von ${esc(nameVon(a.von) || '–')}: „${esc(a.hinweis)}“</div>` : '';
   const frage = a.frage ? `<div class="frage"><div><b>Wartet auf Antwort:</b> „${esc(a.frage.text)}“<br><span class="meta">Rückfrage von ${esc(nameVon(a.frage.von))} · ${esc(deZeit(a.frage.zeit))} – der Sachverständige sieht sie in der Projektzentrale</span></div><button type="button" ${da(a, ' data-akt="antwort"')}${dis()}>Antwort eintragen</button></div>` : '';
@@ -588,8 +668,8 @@ function karte(a, gruppe){
     : a.art !== 'gutachten' ? `<span class="meta">von ${esc(nameVon(a.von) || '–')}, ${esc(kurzDatum(a.erstellt))}</span>` : '';
   return `<article class="karte ${FARBE[gruppe] || ''}" data-id="${esc(a.id)}">
     <div class="zeile1"><span class="nr">${esc(l.nr)}</span><span class="ort">${esc(l.ort)}</span>${sv}${badges.join('')}</div>
-    <div class="titel">${esc(titelVon(a))}</div>${hinweisZeile}${frage}
-    <div class="unten">${a.art === 'gutachten' ? wegHtml(a) : wer}<span class="sp"></span>${a.art === 'gutachten' && wer ? wer : ''}${hauptHtml(a)}</div>
+    <div class="titel">${esc(titelVon(a))}</div>${hinweisZeile}${frage}${a.erledigt ? spaeterZeile(a) : ''}
+    <div class="unten">${a.art === 'gutachten' ? wegHtml(a) : wer}<span class="sp"></span>${a.art === 'gutachten' && wer ? wer : ''}${hauptHtml(a, gruppe)}</div>
     ${offen ? `<div class="ausklapp">${details(a)}</div>` : ''}
   </article>`;
 }
@@ -658,6 +738,9 @@ function verlaufText(a, v){
   const r = v.empfaenger && a.empfaenger.find(x => x.id === v.empfaenger);
   const namen = { gegenlesen: 'Gegenlesen', pdf: 'PDF', versand: 'Versand' + (r ? ' an ' + (r.label || r.gruppe) : ''), rechnung: 'Rechnung' + (v.stand && v.wert ? ' (nach ' + v.stand.split('/').pop() + ')' : ''), erledigt: a.art === 'gutachten' ? 'Versand erledigt' : 'Erledigt', uebernommen: 'übernommen', faellig: 'Fälligkeit', geloescht: 'entfernt', frage: 'Rückfrage', antwort: 'Antwort' };
   if (v.schritt === 'faellig') return v.wert && v.datum ? 'fällig am ' + deDatum(v.datum) : 'Fälligkeit entfernt';
+  if (v.schritt === 'rechnung' && v.wert && v.mit){ const m = S.aufgaben.find(x => x.id === v.mit); return `Rechnung ✓ (mit der ${m ? kurzName(m) : 'Rechnung einer anderen Übergabe'})`; }
+  if (v.schritt === 'rechnung' && !v.wert && v.spaeter) return 'Rechnung später (mit der nächsten Mitteilung)';
+  if (v.schritt === 'rechnung' && !v.wert){ const vor = a.verlauf.slice(0, a.verlauf.indexOf(v)).filter(x => x.schritt === 'rechnung').pop(); if (vor && !vor.wert && vor.spaeter) return 'Rechnung wieder jetzt'; }
   if (v.schritt === 'frage' || v.schritt === 'antwort') return namen[v.schritt] + ': ' + v.text;
   return namen[v.schritt] + (v.wert ? ' ✓' : ' zurückgenommen');
 }
@@ -700,15 +783,16 @@ function jePersonHtml(p, jp, offen){
 function abrechnungHtml(a){
   const p = a.projekt.name, e = S.abr.get(p);
   if (!e || (!e.r && !e.fehler)){ if (S.archiv) setTimeout(() => abrLesen(p), 0); return `<div class="block" data-abr="${esc(p)}" data-aufgabe="${esc(a.id)}"><div class="meta">Rechnungsangaben werden gelesen …</div></div>`; }
-  const fertig = a.rechnung ? `<div class="ampel ok">✓ Rechnung geschrieben – ${esc(nameVon(a.rechnung.von))}, ${esc(deZeit(a.rechnung.zeit))} <button type="button" class="link" ${da(a, ' data-s="rechnung" data-wert="0"')}${dis()}>rückgängig</button></div>` : '';
+  const mitA = a.rechnung && a.rechnung.mit ? S.aufgaben.find(x => x.id === a.rechnung.mit) : null;
+  const fertig = (a.rechnung ? `<div class="ampel ok">✓ Rechnung geschrieben – ${esc(nameVon(a.rechnung.von))}, ${esc(deZeit(a.rechnung.zeit))}${a.rechnung.mit ? ` (mit der ${esc(mitA ? kurzName(mitA) : 'Rechnung einer anderen Übergabe')})` : ''} <button type="button" class="link" ${da(a, ' data-s="rechnung" data-wert="0"')}${dis()}>rückgängig</button></div>` : '') + rechnungVorn(a);
   const frage = t => `<button type="button" ${da(a, ' data-akt="frage"')} data-vorgabe="${esc(t)}"${dis()}>Rückfrage …</button>`;
   const neu = `<button type="button" class="link" data-abr-neu="${esc(p)}">neu lesen</button>`;
   const anleitung = `<div class="drei"><div><b>1</b>Positionen kopieren</div><div><b>2</b>In MOS'aik einfügen und Rechnung schreiben</div><div><b>3</b>Hier „Rechnung geschrieben ✓“ klicken</div></div>`;
   const haken = a.rechnung ? '' : `<button type="button" class="gut" ${da(a, ' data-s="rechnung" data-wert="1"')}${dis()}>③ Rechnung geschrieben ✓</button>`;
-  if (e.fehler) return `<div class="block" data-abr="${esc(p)}" data-aufgabe="${esc(a.id)}">${fertig}<div class="ampel warn">Rechnungsangaben nicht lesbar: ${esc(e.fehler)} ${neu}</div><div class="aktionen">${haken}</div></div>`;
+  if (e.fehler) return `<div class="block" data-abr="${esc(p)}" data-aufgabe="${esc(a.id)}">${fertig}<div class="ampel warn">Rechnungsangaben nicht lesbar: ${esc(e.fehler)} ${neu}</div><div class="aktionen">${haken}</div>${spaeterKnopf(a)}</div>`;
   const { r, v } = e;
   if (!r.stand) return `<div class="block" data-abr="${esc(p)}" data-aufgabe="${esc(a.id)}">${fertig}<div class="ampel warn">Noch keine Rechnungsangaben. Der Sachverständige muss die Zeiten in BelegKit erfassen und dort „💾 Stand speichern“. ${neu}</div>
-    ${r.fehler.length ? `<div class="meta">Nicht lesbar: ${r.fehler.map(esc).join(' · ')}</div>` : ''}<div class="aktionen">${frage('Bitte in BelegKit die Abrechnung prüfen und „Stand speichern“ – ich brauche sie für die Rechnung.')}${haken}</div>${jePersonHtml(p, e.jp, e.personOffen)}</div>`;
+    ${r.fehler.length ? `<div class="meta">Nicht lesbar: ${r.fehler.map(esc).join(' · ')}</div>` : ''}<div class="aktionen">${frage('Bitte in BelegKit die Abrechnung prüfen und „Stand speichern“ – ich brauche sie für die Rechnung.')}${haken}</div>${spaeterKnopf(a)}${jePersonHtml(p, e.jp, e.personOffen)}</div>`;
   const s = r.stand, preise = s.titel.some(t => t.zeilen.some(x => x.gesamt != null));
   const wer = s.von ? `von ${esc(nameVon(s.von))}, ` : '';
   const ampel = v.aktuell ? `<div class="ampel ok">✓ Die Angaben sind aktuell (${wer}${esc(deZeit(s.erstellt))}) – seitdem hat sich an Zeiten, Proben, Berichten und Fotos nichts geändert. ${neu}</div>`
@@ -722,7 +806,7 @@ function abrechnungHtml(a){
       ${preise && s.netto != null ? `<tfoot><tr><td></td><td>Netto (Vorschau)</td><td></td><td></td><td class="r">${esc(R.euro(s.netto))}</td></tr></tfoot>` : ''}</table>
     <div class="aktionen" style="margin-top:10px"><button type="button" class="primary" data-abr-kopie="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Position, Text, Menge, Einheit – zum Einfügen ins Rechnungsprogramm oder in Excel. Setzt „Ich kümmere mich“, damit niemand die Rechnung doppelt schreibt.">① Positionen kopieren</button><button type="button" data-abr-kopf="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Empfänger, Ihr Zeichen (Schaden-Nr.), Unser Zeichen, Objekt – für den Kopf der Rechnung">Rechnungskopf kopieren</button>${haken}
       ${v.aktuell ? '' : frage('Seit dem Abrechnungsstand hat sich etwas geändert – bitte in BelegKit prüfen und neu „Stand speichern“.')}
-      <span class="meta" title="${esc(r.datei)}">CSV für Excel im Projektordner „Abrechnung“</span></div>${jePersonHtml(p, e.jp, e.personOffen)}</div>`;
+      <span class="meta" title="${esc(r.datei)}">CSV für Excel im Projektordner „Abrechnung“</span></div>${spaeterKnopf(a)}${jePersonHtml(p, e.jp, e.personOffen)}</div>`;
 }
 
 /** Rechnungskopf (C10): Auftraggeber aus den Empfängern der Übergabe (ohne E-Mail-Zeilen), sonst aus den Angaben in BelegKit. */
@@ -765,12 +849,82 @@ async function haken(el){
       extra.stand = e.r.datei;
     }
   }
+  // 1.12.0 (B4): Kommen frühere „später“-Rechnungen mit dieser? Erst nach den Prüfungen oben fragen; danach noch einmal frisch lesen.
+  let frueher = [], antwort = '';
+  if (schritt === 'rechnung' && an){
+    const a = S.aufgaben.find(x => x.id === aId);
+    frueher = a ? mitgetragen(a) : [];
+    if (frueher.length){
+      antwort = await mitFragen(a, frueher);
+      if (!antwort) return;
+      const schon = await schonAbgerechnet(p, aId);
+      if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+    }
+  }
   if (schritt === 'versand') extra = { empfaenger: el.dataset.e, ...(an ? { datum: heute() } : {}) };
   const gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
   if (gespeichert && schritt === 'rechnung' && an){
     const g = gleichzeitigVon(aId, 'rechnung');
+    if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
     if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`);
   }
+}
+/** Rückfrage am Träger (B4): 'ja' | 'nein' | '' (abgebrochen) – eigenes Fenster, weil es drei Antworten gibt */
+function mitFragen(a, frueher){
+  const namen = aufzaehlen(frueher.map(kurzName));
+  return new Promise(res => {
+    const fertig = w => { $('dlgMit').close(); res(w); };
+    $('mitTitel').textContent = `Gilt diese Rechnung auch für die ${namen}?`;
+    $('mitText').textContent = `Die ${namen} ${frueher.length === 1 ? 'ist' : 'sind'} für „später – mit der nächsten Mitteilung“ vorgemerkt (${frueher.map(s => `${kurzName(s)}: am ${tm(s.rechnungSpaeter.zeit)} von ${nameVon(s.rechnungSpaeter.von) || s.rechnungSpaeter.von}`).join(' · ')}). `
+      + `„Ja“ hakt ${frueher.length === 1 ? 'sie' : 'sie alle'} gleich mit ab, jeweils mit eigenem Eintrag. „Nein“ lässt ${frueher.length === 1 ? 'sie' : 'sie'} unter „Rechnung später“ stehen – zum Beispiel, wenn bewusst eine eigene Rechnung kommt.`;
+    $('mitJa').textContent = `Ja, auch für die ${namen}`;
+    $('mitJa').onclick = () => fertig('ja'); $('mitNein').onclick = () => fertig('nein'); $('mitAbbrechen').onclick = () => fertig('');
+    $('dlgMit').oncancel = () => res('');
+    $('dlgMit').showModal(); $('mitJa').focus();
+  });
+}
+/** „Ja, auch für …“: je frühere Später-Aufgabe ein eigener Vermerk mit `mit` – nach dem Vermerk des Trägers, nur wenn sie noch „später“ ist.
+    Was nicht geschrieben werden kann, bleibt sichtbar „später“ und wird genannt – nie still erledigt. */
+async function mitAbhaken(p, traegerId, frueher, stand){
+  const ok = [], nicht = [], fehler = [];
+  S.schreiben++;
+  try{
+    let dir = null; try{ dir = await S.archiv.getDirectoryHandle(p); }catch(e){ fehler.push(...frueher.map(s => `${kurzName(s)} (${e.message})`)); }
+    for (const s0 of dir ? frueher : []){
+      const s = S.aufgaben.find(x => x.id === s0.id);   // nach dem Vermerk des Trägers frisch gelesen (vermerk → projektNeu)
+      const grund = !s || s.geloescht ? 'inzwischen entfernt' : s.projekt.name !== p ? 'anderes Projekt' : s.rechnung ? 'inzwischen abgerechnet' : !s.rechnungSpaeter ? 'inzwischen auf „jetzt“ gestellt' : '';
+      if (grund){ nicht.push(`${kurzName(s0)} (${grund})`); continue; }
+      try{ await B.vermerken(dir, { aufgabe: s.id, schritt: 'rechnung', wert: true, von: ich(), mit: traegerId, ...(stand ? { stand } : {}) }); ok.push(kurzName(s)); }
+      catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
+    }
+  }finally{ S.schreiben--; }
+  try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  if (ok.length) hinweis('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
+  if (nicht.length) stopp(`Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
+  if (fehler.length) stopp(`Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
+}
+/** „Später – mit der nächsten Mitteilung“ und „Wieder später“ (B5): Vermerk Rechnung „nein“ mit Kennzeichen, vorher frisch lesen */
+async function rechnungSpaeterSetzen(p, aId, wieder){
+  if (!ich()){ zeichnen(); hinweis('err', 'Bitte zuerst dein Kürzel wählen.'); ichFragen(); return; }
+  const a0 = S.aufgaben.find(x => x.id === aId); if (!a0) return;
+  if (!confirm(`${wieder ? 'Noch einmal warten? ' : ''}Die Rechnung für die ${kurzName(a0)} kommt dann mit der nächsten Mitteilung dieses Projekts. BüroKit erinnert dich nach ${SPAETER_WOCHEN} Wochen, falls keine kommt.`)) return;
+  const schon = await schonAbgerechnet(p, aId);
+  if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+  const a = S.aufgaben.find(x => x.id === aId);
+  if (!a || a.geloescht){ stopp('Diese Aufgabe gibt es inzwischen nicht mehr. Nichts gespeichert.'); return; }
+  if (a.rechnungSpaeter && !wieder) return;   // eine Kollegin war schneller – steht schon unter „Rechnung später“
+  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false, spaeter: true })){
+    const g = gleichzeitigVon(aId, 'rechnung');
+    if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie auf „später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
+  }
+}
+/** „Doch jetzt abrechnen“ (B3): Vermerk Rechnung „nein“ ohne Kennzeichen – die Karte steht wieder unter „Rechnung schreiben“ */
+async function rechnungJetzt(p, aId){
+  const schon = await schonAbgerechnet(p, aId);
+  if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+  const a = S.aufgaben.find(x => x.id === aId);
+  if (!a || a.geloescht || !a.rechnungSpaeter) return;
+  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false })){ S.offen.add(aId); if (a.rechnungNoetig) abrLesen(p); zeichnen(); }
 }
 /** Rechnung schon geschrieben (C2)? Liest das Projekt frisch – ein Kollege kann sie inzwischen erledigt haben. Text oder ''. */
 async function schonAbgerechnet(p, aId){
@@ -860,6 +1014,9 @@ $('liste').addEventListener('click', async e => {
   else if (b.dataset.akt === 'wiederoeffnen') await vermerk(p, { aufgabe: a, schritt: 'erledigt', wert: false });
   else if (b.dataset.akt === 'frage'){ const t = await textFragen('Rückfrage', 'Was soll der Sachverständige klären? (erscheint auch in der Projektzentrale)', b.dataset.vorgabe || ''); if (t) await vermerk(p, { aufgabe: a, schritt: 'frage', text: t }); }
   else if (b.dataset.akt === 'antwort'){ const t = await textFragen('Antwort eintragen', 'Antwort'); if (t) await vermerk(p, { aufgabe: a, schritt: 'antwort', text: t }); }
+  else if (b.dataset.akt === 'spaeter') await rechnungSpaeterSetzen(p, a, false);
+  else if (b.dataset.akt === 'wiederSpaeter') await rechnungSpaeterSetzen(p, a, true);
+  else if (b.dataset.akt === 'jetzt') await rechnungJetzt(p, a);
   else if (b.dataset.akt === 'loeschen'){ if (confirm('Diese Aufgabe aus der Liste nehmen? Sie bleibt im Projektordner nachvollziehbar.')) await vermerk(p, { aufgabe: a, schritt: 'geloescht' }); }
 });
 $('kacheln').addEventListener('click', e => {

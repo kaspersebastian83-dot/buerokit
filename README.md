@@ -1,8 +1,17 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.11.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.12.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.12.0 · 29.11.2026 (Rechnung später – mit der nächsten Mitteilung)
+
+- **Rechnung später:** Im Rechnungs-Schritt steht unter „③ Rechnung geschrieben ✓“ der Knopf **„Später – mit der nächsten Mitteilung“**. Nach einer kurzen Rückfrage wandert die Karte in die zugeklappte Gruppe **„Rechnung später (n)“** – sie ist nie weg. Die Kachel „Rechnung schreiben“ zählt diese Karten nicht; die Zahl im Fenstertitel bleibt wie bisher. „Doch jetzt abrechnen“ stellt sie mit einem Klick zurück.
+- **Die nächste Mitteilung nimmt sie mit:** Kommt eine neuere Übergabe desselben Projekts, steht auf ihrer Karte „Diese Rechnung gilt auch für: 1. Mitteilung (später vorgemerkt am … von …)“, und die Später-Karte sagt „wartet auf die Rechnung der 2. Mitteilung“. Beim Abhaken fragt BüroKit einmal: „Ja, auch für die 1. Mitteilung“ (hakt sie mit eigenem Eintrag mit ab) · „Nein, nur diese Mitteilung“ (sie bleibt „später“) · „Abbrechen“. Vorher wird frisch gelesen; eine inzwischen geänderte frühere Mitteilung wird nicht mitgehakt und genannt.
+- **Erinnerung nach 8 Wochen:** Kommt so lange keine weitere Mitteilung, rückt die Karte zurück nach „Rechnung schreiben“ mit gelber Zeile („… jetzt abrechnen oder wieder später?“). Nur beim Anzeigen gerechnet – es wird nichts geschrieben.
+- **Frühere Rechnung:** Gibt es zum Projekt schon eine Rechnung (andere Übergabe mit Haken), steht im Rechnungs-Schritt gelb „Zu diesem Projekt gibt es schon eine Rechnung: 1. Mitteilung, vermerkt am … von …, nach den Angaben vom … – bitte nur abrechnen, was noch nicht berechnet ist“. Projekte mit einer einzigen Übergabe sehen aus wie bisher.
+- **Daten:** kein neues Format, keine neue Haken-Art. „Später“ ist ein Rechnungs-Haken „nein“ mit `spaeter: true`, das Mit-Abhaken ein Rechnungs-Haken mit `mit: <Kennung>` (`buero-aufgaben.js`, byte-gleich in der Projektzentrale 1.59.0). Ältere Fenster zeigen eine „später“-Rechnung einfach weiter offen. Haken ohne die neuen Felder werden byte-gleich wie bisher geschrieben.
+- Tests: neue Fälle in `tests/aufgaben.cjs` (u. a. gegen `buero-aufgaben.js` von 1.11.0 aus der Git-Historie), neu `tests/rechnung-spaeter-browser.cjs` (u. a. echtes BüroKit 1.11.0 daneben).
 
 ## Neu in 1.11.0 · 28.11.2026 (mehrere Mitteilungen)
 
