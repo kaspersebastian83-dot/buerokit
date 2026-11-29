@@ -16,6 +16,9 @@
 //  H6. (Codex #19, Runde 8) Kollegin rechnet die frühere eigens ab, unmittelbar bevor sie zurückgesetzt wird → Warnung
 //  H7. (Codex #19, Runde 9) Lesen nach dem Zurücksetzen scheitert → „nicht geprüft“ statt Prüfung mit altem Stand
 //  D8. (Codex #19, Runde 11) aktuelle Rechnung wird zurückgenommen, unmittelbar nachdem die frühere mitgehakt wurde → frühere wieder „später“, Warnung
+//  D9–D11. (1.13.0, Bastis Hinweis zu 1.12.0) Träger zurückgenommen, die früheren kommen wieder auf „später“: scheitert das Schreiben bei einer,
+//     wird sie mit Namen als „weiter abgerechnet“ genannt (D9); eine inzwischen eigens abgerechnete bleibt abgerechnet und wird genannt (D10);
+//     wird sie fast gleichzeitig eigens abgerechnet, sagt BüroKit es (D11)
 //  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  J. (Codex #19, Runde 10) halb geschriebene Vermerk-Datei im Projekt → „später“ speichert nichts; Neulesen nach „später“ scheitert → „nicht geprüft“
@@ -107,7 +110,8 @@ let browser, server, altRoot = '';
   const [h61, h62] = await anlegen(H6, { n: 2 });
   const [h71, h72] = await anlegen(H7, { n: 2 });
   await anlegen(J, { n: 1 });
-  await anlegen(D6, { n: 2 }); const [d81] = await anlegen(D8, { n: 2 }); await anlegen(D7, { n: 1 });
+  await anlegen(D6, { n: 2 }); const [d81] = await anlegen(D8, { n: 2 });
+  const [d91, d92] = await anlegen('26.0141 Drei Ka', { n: 3 }), [d101] = await anlegen('26.0142 Eigens2 Ka', { n: 2 }), [d111] = await anlegen('26.0143 Knapp Ka', { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -473,6 +477,51 @@ let browser, server, altRoot = '';
   assert.deepEqual([vD8.at(-1).wert, vD8.at(-1).spaeter], [false, true]);
   assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0140').count(), 1);
   ok('D8: aktuelle Rechnung direkt nach dem Mithaken zurückgenommen → frühere wieder „später“, Warnung');
+  // D9: zwei frühere mitgehakt, Träger danach zurückgenommen; das Zurücksetzen der 2. scheitert → sie wird genannt
+  for (const n of [1, 2]){ const k = karte('section.rechnung', `${n}._Mitteilung_26.0141`); await aufklappen(k); await k.locator('button[data-akt="spaeter"]').click();
+    await page.locator('#g-spaeter .karte .titel', { hasText: `${n}._Mitteilung_26.0141` }).waitFor({ state: 'attached' }); await fertig(); }
+  const k93 = karte('section.rechnung', '3._Mitteilung_26.0141'); await aufklappen(k93); await k93.locator('button.gut[data-s="rechnung"]').click(); await page.locator('#dlgMit[open]').waitFor();
+  await page.evaluate(([zwei]) => { const B = window.BueroAufgaben, schreib = B.vermerken; let mit = 0; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => {
+      if (v.spaeter && v.von !== 'Ben' && v.aufgabe === zwei) throw Error('Laufwerk kurz weg');
+      const r = await schreib(d, v);
+      if (v.mit && v.von !== 'Ben' && ++mit === 2){ await new Promise(x => setTimeout(x, 15)); await schreib(d, { aufgabe: v.mit, schritt: 'rechnung', wert: false, von: 'Ben' }); }
+      return r; }; }, [d92]);
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'Nicht zurückgesetzt – steht weiter als abgerechnet' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Die 1\. Mitteilung steht deshalb wieder unter „Rechnung später“\. Nicht zurückgesetzt – steht weiter als abgerechnet: 2\. Mitteilung \(Laufwerk kurz weg\)\. Bitte dort in MOS'aik prüfen/);
+  const v92 = (await vermerke('26.0141 Drei Ka')).filter(v => v.aufgabe === d92 && v.schritt === 'rechnung');
+  assert.equal(v92.at(-1).wert, true, 'die 2. steht wirklich weiter als abgerechnet – und wird genannt');
+  ok('D9: Zurücksetzen scheitert bei einer früheren → sie wird mit Namen als „weiter abgerechnet“ genannt');
+  // D10: Ben nimmt die aktuelle Rechnung zurück und rechnet die 1. eigens ab – nachdem dieses Fenster das Projekt gelesen hat, aber bevor es
+  //      die 1. zurücksetzt → die 1. bleibt abgerechnet (nicht überschrieben) und wird genannt
+  await vorbereiten('26.0142');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken, lesen = window.nachLesen; let dir = null, eins = null;
+    window.__echt = () => { B.vermerken = schreib; window.nachLesen = lesen; };
+    B.vermerken = async (d, v) => { const r = await schreib(d, v); if (v.mit && v.von !== 'Ben'){ dir = d; eins = v.aufgabe; await new Promise(x => setTimeout(x, 15)); await schreib(d, { aufgabe: v.mit, schritt: 'rechnung', wert: false, von: 'Ben' }); } return r; };
+    window.nachLesen = async p => { const r = await lesen(p); if (eins){ await new Promise(x => setTimeout(x, 15)); await schreib(dir, { aufgabe: eins, schritt: 'rechnung', von: 'Ben' }); eins = null; } return r; }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'Inzwischen eigens abgerechnet und darum nicht zurückgesetzt' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Inzwischen eigens abgerechnet und darum nicht zurückgesetzt: 1\. Mitteilung \(Ben Test, /);
+  const v101 = (await vermerke('26.0142 Eigens2 Ka')).filter(v => v.aufgabe === d101 && v.schritt === 'rechnung');
+  assert.deepEqual([v101.at(-1).wert, v101.at(-1).von, 'mit' in v101.at(-1)], [true, 'Ben', false], 'eigene Rechnung nicht überschrieben');
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0142').count(), 0);
+  ok('D10: inzwischen eigens abgerechnete frühere bleibt abgerechnet und wird genannt');
+  // D11: Ben rechnet die 1. eigens ab, unmittelbar bevor sie zurück auf „später“ kommt → Warnung
+  await vorbereiten('26.0143');
+  await page.evaluate(() => { const B = window.BueroAufgaben, schreib = B.vermerken; window.__echt = () => { B.vermerken = schreib; };
+    B.vermerken = async (d, v) => {
+      if (v.spaeter && v.von !== 'Ben' && window.__zurueck){ await schreib(d, { aufgabe: v.aufgabe, schritt: 'rechnung', von: 'Ben' }); await new Promise(x => setTimeout(x, 15)); }
+      const r = await schreib(d, v);
+      if (v.mit && v.von !== 'Ben'){ await new Promise(x => setTimeout(x, 15)); await schreib(d, { aufgabe: v.mit, schritt: 'rechnung', wert: false, von: 'Ben' }); window.__zurueck = true; }
+      return r; }; });
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'fast gleichzeitig eigens abgerechnet, steht jetzt' }).waitFor(); await fertig();
+  await page.evaluate(() => { window.__echt(); window.__zurueck = false; });
+  assert.match(await page.locator('#hinweise').innerText(), /Die 1\. Mitteilung wurde fast gleichzeitig eigens abgerechnet, steht jetzt aber unter „Rechnung später“ – bitte absprechen/);
+  ok('D11: frühere fast gleichzeitig eigens abgerechnet, während sie zurückgesetzt wird → Warnung');
   // D7: „Doch jetzt abrechnen“, während Ben sie fast gleichzeitig als geschrieben vermerkt
   const kD7 = karte('section.rechnung', '1._Mitteilung_26.0134');
   await aufklappen(kD7); await kD7.locator('button[data-akt="spaeter"]').click();

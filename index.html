@@ -1094,12 +1094,28 @@ async function mitAbhaken(p, traegerId, frueher, stand){
   // Codex #19 (Runde 11): wurde die Rechnung des Trägers inzwischen in einem anderen Fenster zurückgenommen? Dann die eben mitgehakten wieder auf „später“.
   const trN = geprueft && ok.length ? S.aufgaben.find(x => x.id === traegerId) : null;
   if (trN && !trN.rechnung){
-    const zurueck = [];
-    try{ const d = await S.archiv.getDirectoryHandle(p);
-      for (const x of S.aufgaben.filter(y => y.projekt.name === p && y.rechnung && y.rechnung.mit === traegerId)){ await B.vermerken(d, { aufgabe: x.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); zurueck.push(kurzName(x)); } }
-    catch(e){ /* Meldung unten */ }
+    // 1.13.0 (Bastis Hinweis zu 1.12.0): je frühere Mitteilung frisch nachsehen, bevor sie zurück auf „später“ kommt – eine inzwischen eigens
+    // abgerechnete bleibt abgerechnet; was nicht zurückgesetzt werden konnte, wird mit Namen genannt (nie still „abgerechnet“).
+    const zurueck = [], nicht = [], eigens = [], start = new Date().toISOString();
+    const kandidaten = S.aufgaben.filter(y => y.projekt.name === p && y.rechnung && y.rechnung.mit === traegerId).sort(nachErstellt);
+    for (const x of kandidaten){
+      const f = await frischLesen(p), s1 = f.aufgaben && f.aufgaben.find(y => y.id === x.id);
+      if (!f.aufgaben){ nicht.push(`${kurzName(x)} (das Projekt ließ sich gerade nicht vollständig lesen${f.grund ? ': ' + f.grund : ''})`); continue; }
+      if (!s1 || s1.geloescht || !s1.rechnung) continue;   // inzwischen entfernt oder schon zurückgesetzt – nichts zu tun
+      if (s1.rechnung.mit !== traegerId){ eigens.push(`${kurzName(x)} (${nameVon(s1.rechnung.von) || s1.rechnung.von}, ${deZeit(s1.rechnung.zeit)})`); continue; }
+      try{ await B.vermerken(f.dir, { aufgabe: x.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); zurueck.push(x); }
+      catch(e){ nicht.push(`${kurzName(x)} (${e.message || e})`); }
+    }
     const ok2 = await nachLesen(p), t2 = S.aufgaben.find(x => x.id === traegerId);   // Codex #19 (Runde 12): danach noch einmal nachsehen
-    bleibend('err', `Achtung: Die Rechnung der ${esc(kurzName(trN))} wurde inzwischen zurückgenommen (anderes Fenster). ${zurueck.length ? `Die ${esc(aufzaehlen(zurueck))} ${zurueck.length === 1 ? 'steht' : 'stehen'} deshalb wieder unter „Rechnung später“.` : 'Bitte die früheren Mitteilungen prüfen.'}`
+    // Hat eine Kollegin eine davon fast gleichzeitig eigens abgerechnet (kurz bevor unser „später“ geschrieben wurde)? Dann sagen.
+    const knapp = ok2 ? zurueck.filter(x => { const y = S.aufgaben.find(z => z.id === x.id); return y && y.verlauf.some(v => v.schritt === 'rechnung' && v.wert && v.mit !== traegerId && v.zeit >= start); }) : [];
+    const namen = l => esc(aufzaehlen(l.map(kurzName)));
+    bleibend('err', `Achtung: Die Rechnung der ${esc(kurzName(trN))} wurde inzwischen zurückgenommen (anderes Fenster). `
+      + (zurueck.length ? `Die ${namen(zurueck)} ${zurueck.length === 1 ? 'steht' : 'stehen'} deshalb wieder unter „Rechnung später“. ` : '')
+      + (nicht.length ? `<b>Nicht zurückgesetzt – ${nicht.length === 1 ? 'steht' : 'stehen'} weiter als abgerechnet:</b> ${esc(nicht.join(', '))}. Bitte dort in MOS'aik prüfen und ggf. „rückgängig“ klicken. ` : '')
+      + (eigens.length ? `Inzwischen eigens abgerechnet und darum nicht zurückgesetzt: ${esc(eigens.join(', '))}. ` : '')
+      + (knapp.length ? `<b>Die ${namen(knapp)} ${knapp.length === 1 ? 'wurde' : 'wurden'} fast gleichzeitig eigens abgerechnet</b>, ${knapp.length === 1 ? 'steht' : 'stehen'} jetzt aber unter „Rechnung später“ – bitte absprechen und in MOS'aik prüfen. ` : '')
+      + (!zurueck.length && !nicht.length && !eigens.length ? 'Bitte die früheren Mitteilungen prüfen.' : '')
       + (!ok2 ? ' Danach ließ sich das Projekt nicht neu lesen – bitte gleich nachsehen.' : t2 && t2.rechnung ? ` Inzwischen ist sie aber wieder als geschrieben vermerkt (${esc(nameVon(t2.rechnung.von) || t2.rechnung.von)}) – bitte absprechen, ob die früheren damit abgerechnet sind.` : ''));
     return;
   }
