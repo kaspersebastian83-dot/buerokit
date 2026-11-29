@@ -849,7 +849,10 @@ async function haken(el){
   const p = el.dataset.p, aId = el.dataset.a, schritt = el.dataset.s, an = el.dataset.wert !== '0';
   const NAMEN = { gegenlesen: 'Gegenlesen', pdf: 'PDF', versand: 'Versandt', rechnung: 'Rechnung geschrieben', erledigt: 'Erledigt' };
   // 1.12.0 (Codex #19): Galt die Rechnung auch für frühere Mitteilungen („mit“), kommen diese beim Zurücknehmen wieder auf „später“
-  const mitAbh = !an && schritt === 'rechnung' ? mitAbgehakt(aId) : [];
+  // Codex #19 (Runde 5): vorher frisch lesen – ein anderes Fenster kann die früheren inzwischen mit dieser Rechnung abgehakt haben
+  const rueck = !an && schritt === 'rechnung';
+  if (rueck){ try{ await projektNeu(p); }catch(e){} }
+  const mitAbh = rueck ? mitAbgehakt(aId) : [];
   if (!an && !confirm(`Haken „${NAMEN[schritt] || schritt}“ zurücknehmen?` + (mitAbh.length ? `\n\nDiese Rechnung galt auch für die ${aufzaehlen(mitAbh.map(kurzName))}. ${mitAbh.length === 1 ? 'Sie steht' : 'Sie stehen'} dann wieder unter „Rechnung später“ und ${mitAbh.length === 1 ? 'kommt' : 'kommen'} mit dieser Rechnung.` : ''))) return;
   let extra = {};
   if (schritt === 'rechnung' && an){
@@ -880,12 +883,12 @@ async function haken(el){
   }
   if (schritt === 'versand') extra = { empfaenger: el.dataset.e, ...(an ? { datum: heute() } : {}) };
   // Codex #19: folgen Vermerke an früheren Mitteilungen, bleiben die Knöpfe bis zum Schluss gesperrt (kein „rückgängig“ dazwischen)
-  const folgt = mitAbh.length > 0 || antwort === 'ja';
+  const folgt = rueck || antwort === 'ja';
   if (folgt){ S.schreiben++; sperren(); }
   let gespeichert = false, g = null;
   try{
     gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
-    if (gespeichert && mitAbh.length) await mitZuruecknehmen(p, aId, mitAbh);
+    if (gespeichert && rueck) await mitZuruecknehmen(p, aId, mitAbh);   // findet die abgehakten früheren selbst im frischen Stand
     if (gespeichert && schritt === 'rechnung' && an){
       g = gleichzeitigVon(aId, 'rechnung');
       if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
@@ -956,12 +959,14 @@ function mitAbgehakt(aId){
   return a ? geschwister(a).filter(s => s.rechnungNoetig && s.rechnung && s.rechnung.mit === aId).sort(nachErstellt) : [];
 }
 /** Rechnung des Trägers zurückgenommen: die mit ihr abgehakten früheren wieder auf „später“ (je ein eigener Vermerk) – nie still „abgerechnet“ lassen */
-async function mitZuruecknehmen(p, traegerId, frueher){
+async function mitZuruecknehmen(p, traegerId, bekannt){
   const ok = [], nicht = [], fehler = [];
+  let frueher = bekannt;
   S.schreiben++;
   try{
-    const frisch = await frischLesen(p);   // Codex #19: selbst frisch lesen
-    if (!frisch.aufgaben) fehler.push(...frueher.map(s => `${kurzName(s)} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`));
+    const frisch = await frischLesen(p);   // Codex #19: selbst frisch lesen und die abgehakten früheren dort suchen (auch die, die das Fenster noch nicht kannte)
+    if (!frisch.aufgaben){ if (bekannt.length || S.aufgaben.some(x => x.projekt.name === p && x.rechnung && x.rechnung.mit === traegerId)) fehler.push(...(bekannt.length ? bekannt : [{ word: '', erstellt: '' }]).map(s => `${s.word || s.erstellt ? kurzName(s) : 'frühere Mitteilungen'} (das Projekt ließ sich gerade nicht vollständig lesen${frisch.grund ? ': ' + frisch.grund : ''})`)); }
+    else frueher = frisch.aufgaben.filter(s => s.id !== traegerId && s.art === 'gutachten' && !s.geloescht && s.rechnungNoetig && s.rechnung && s.rechnung.mit === traegerId).sort(nachErstellt);
     const tr = frisch.aufgaben && frisch.aufgaben.find(x => x.id === traegerId);   // inzwischen wieder abgerechnet? Dann nichts zurücksetzen.
     if (tr && tr.rechnung){ nicht.push(...frueher.map(kurzName)); frisch.aufgaben = null; }
     for (const s0 of frisch.aufgaben ? frueher : []){

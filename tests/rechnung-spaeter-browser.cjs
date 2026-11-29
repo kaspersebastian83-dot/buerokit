@@ -10,6 +10,7 @@
 //  E. Erinnerung: Vormerkung vor 9 Wochen ohne Träger → zurück in „Rechnung schreiben“ mit gelber Zeile, „Wieder später“; mit Träger bleibt sie später
 //  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
 //  H. (Codex #19) Rechnung des Trägers zurückgenommen → die mitgehakte frühere wieder „später“, Träger zeigt wieder „gilt auch für“
+//  H3. (Codex #19, Runde 5) das Fenster kennt die Mit-Abhakung noch nicht (anderes Fenster hat sie gerade geschrieben) → „rückgängig“ findet sie trotzdem
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
 // node tests/rechnung-spaeter-browser.cjs [chromium]   (braucht die Git-Historie bis 1.11.0, in CI fetch-depth 0)
@@ -81,7 +82,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -93,6 +94,7 @@ let browser, server, altRoot = '';
   const [d21, d22] = await anlegen(D2, { n: 2 });
   const [d31, d32] = await anlegen(D3, { n: 2 });
   const [d41] = await anlegen(D4, { n: 2 });
+  const [h31, h32] = await anlegen(H3, { n: 2 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -224,7 +226,8 @@ let browser, server, altRoot = '';
   await page.locator('#dlgMit[open]').waitFor(); await page.locator('#mitJa').click();
   await karte('#g-erledigt', '1._Mitteilung_26.0122').waitFor({ state: 'attached' }); await fertig();
   const nH2 = (await vermerke(C)).length;
-  await page.evaluate(() => { const echt = window.projektNeu; let einmal = true; window.projektNeu = async n => { if (einmal){ einmal = false; throw Error('Laufwerk kurz weg'); } return echt(n); }; });
+  // 1. Aufruf = frisches Lesen vor der Rückfrage, 2. = Neulesen nach dem gespeicherten Haken → nur dieses scheitert
+  await page.evaluate(() => { const echt = window.projektNeu; let n = 0; window.projektNeu = async x => { if (++n === 2) throw Error('Laufwerk kurz weg'); return echt(x); }; });
   const eC2b = karte('#g-erledigt', '2._Mitteilung_26.0122');
   await aufklappen(eC2b);
   await eC2b.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
@@ -233,6 +236,26 @@ let browser, server, altRoot = '';
   assert.equal(vH2.length, nH2 + 2, 'trotz gescheitertem Neulesen beide Vermerke'); assert.equal(vH2.at(-1).spaeter, true);
   assert.match(await page.locator('#hinweise').innerText(), /Gespeichert \(26\.0122 Ja Ka\), aber die Liste ließ sich gerade nicht neu lesen/);
   ok('H2: Neulesen scheitert nach dem Zurücknehmen → frühere trotzdem wieder „später“, Meldung „gespeichert“');
+  // H3: im Fenster ist die 2. abgerechnet, die 1. noch „später“; ein anderes Fenster hakt die 1. gerade mit ab – dieses Fenster liest nicht neu
+  await mod(H3, 'vermerken', { aufgabe: h31, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' });
+  await page.waitForTimeout(20);
+  await mod(H3, 'vermerken', { aufgabe: h32, schritt: 'rechnung', von: 'Ben' });
+  await neuLesen();
+  await page.waitForTimeout(20);
+  await mod(H3, 'vermerken', { aufgabe: h31, schritt: 'rechnung', von: 'Ben', mit: h32 });   // anderes Fenster, nach dem letzten Lesen
+  dialoge.length = 0;
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eH32 = karte('#g-erledigt', '2._Mitteilung_26.0132');
+  await aufklappen(eH32);
+  const nH3 = (await vermerke(H3)).length;
+  await eH32.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  for (let i = 0; i < 100 && (await vermerke(H3)).length < nH3 + 2; i++) await page.waitForTimeout(100);
+  await fertig();
+  assert.equal(await karte('#g-spaeter', '1._Mitteilung_26.0132').count(), 1);
+  assert.match(dialoge[0], /Diese Rechnung galt auch für die 1\. Mitteilung/, 'Rückfrage kennt die frisch gelesene Mit-Abhakung');
+  const vH3 = (await vermerke(H3)).filter(v => v.schritt === 'rechnung');
+  assert.deepEqual(vH3.slice(-2).map(v => [v.aufgabe === h31 ? '1' : '2', v.wert, !!v.spaeter]), [['2', false, false], ['1', false, true]]);
+  ok('H3: Fenster kannte die Mit-Abhakung nicht → „rückgängig“ liest frisch und stellt die 1. wieder auf „später“');
 
   // ---------- I ----------
   const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');
