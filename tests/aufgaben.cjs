@@ -151,7 +151,7 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
 
     await ok('Archiv lesen: nur Projektordner, nur „_Buero“ wird gelesen; Projektliste für „+ Aufgabe“', async () => {
       const r = await B.archivLesen(archiv);
-      assert.deepEqual(r.projekte, ['26.0103 Anderswo', '26.0102 Ohne Büro', '26.0101 Musterstadt Ben']);
+      assert.deepEqual(r.projekte, ['26.0103 Anderswo', '26.0102 Ohne Büro', '26.0101 Musterstadt Ben']);   // „26.0110“ kommt erst danach dazu
       assert.equal(r.aufgaben.filter(a => a.projekt.name === '26.0103 Anderswo').length, 1);
       assert.equal(r.aufgaben.length, 5);
     });
@@ -171,6 +171,120 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       const r=await B.archivLesen(archiv),a=r.aufgaben.find(x=>x.projekt.nr==='99.9001');
       assert.equal(a.projekt.name,raw);assert.ok(r.projekte.includes(raw));
       assert.equal((await archiv.getDirectoryHandle(a.projekt.name)).name,raw);
+    });
+
+    // 1.12.0: Rechnung „später – mit der nächsten Mitteilung“ (Rechnungs-Haken „nein“ mit Kennzeichen) und „mit der Rechnung von …“
+    const { execFileSync } = require('node:child_process');
+    const STAND_1_11 = '7c6ceb9';   // BüroKit 1.11.0 auf main
+    let alt = null;
+    try{ const f = path.join(tmp, 'buero-aufgaben-1.11.0.cjs'); await fs.writeFile(f, execFileSync('git', ['-C', path.join(__dirname, '..'), 'show', STAND_1_11 + ':buero-aufgaben.js'])); alt = require(f); }
+    catch(e){ if (process.env.GIT_HISTORIE_PFLICHT) throw Error('BüroKit 1.11.0 nicht aus der Git-Historie lesbar: ' + e.message); }
+    const sp = await archiv.getDirectoryHandle('26.0110 Spaeter Ka', { create: true });
+    // je Haken eine eigene Millisekunde: bei gleicher Zeit entscheidet sonst die (zufällige) Kennung, welcher der neueste ist
+    const vm = async o => { await new Promise(r => setTimeout(r, 4)); return B.vermerken(sp, o); };
+    const leg = word => B.aufgabeAnlegen(sp, { art: 'gutachten', von: 'Ka', word, empfaenger: [{ gruppe: 'versicherung', label: 'Auftraggeber', details: 'Muster AG' }] });
+    const versenden = async g => { await vm({ aufgabe: g.id, schritt: 'erledigt', von: 'Nad' }); };
+    const lies = async id => (await B.projektLesen(sp)).aufgaben.find(y => y.id === id);
+    const vermerkDatei = async (id, o) => { const d = await (await (await sp.getDirectoryHandle('_Buero')).getDirectoryHandle('vermerke', { create: true })); const vid = o.id || globalThis.crypto.randomUUID();
+      await fs.writeFile(path.join(d.path, vid + '.json'), JSON.stringify({ format: 'spektron-buerokit', version: 1, typ: 'vermerk', id: vid, aufgabe: id, von: 'Nad', ...o, id: vid }, null, 1) + '\n'); return vid; };
+    let m1, m2;
+
+    await ok('1.12.0 später → nicht abgeschlossen, „Rechnung später“; doch jetzt → offen; geschrieben → abgeschlossen', async () => {
+      m1 = await leg('Mitteilungen/1._Mitteilung_26.0110.docx'); await versenden(m1);
+      const v = await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
+      assert.deepEqual(Object.keys(v), ['format', 'version', 'typ', 'id', 'aufgabe', 'zeit', 'von', 'schritt', 'wert', 'spaeter']);
+      let x = await lies(m1.id);
+      assert.deepEqual(x.rechnungSpaeter, { von: 'Nad', zeit: v.zeit }); assert.equal(x.rechnung, null); assert.equal(x.abgeschlossen, false); assert.equal(x.erledigt, true);
+      assert.equal(B.offenText(x), 'Rechnung später'); assert.equal(x.status, 'Erledigt'); assert.equal(x.verlauf.at(-1).spaeter, true);
+      await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, von: 'Nad' });   // doch jetzt
+      x = await lies(m1.id); assert.equal(x.rechnungSpaeter, null); assert.equal(x.rechnung, null); assert.equal(B.offenText(x), 'Rechnung'); assert.equal('spaeter' in x.verlauf.at(-1), false);
+      await vm({ aufgabe: m1.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' });
+      x = await lies(m1.id); assert.equal(x.rechnungSpaeter.von, 'Ben');
+      // offen beim Büro (noch nicht versandt): offenText nennt „Rechnung später“ am Ende
+      const vorab = await leg('Mitteilungen/3._Mitteilung_26.0110.docx');
+      await vm({ aufgabe: vorab.id, schritt: 'rechnung', wert: false, spaeter: true, von: 'Nad' });
+      assert.equal(B.offenText(await lies(vorab.id)), 'Gegenlesen · PDF · Versand · Rechnung später');
+      await vm({ aufgabe: vorab.id, schritt: 'geloescht', von: 'Nad' });
+      assert.equal((await lies(vorab.id)).rechnungSpaeter.von, 'Nad', 'Zustand bleibt lesbar, die Aufgabe ist entfernt');
+    });
+
+    await ok('1.12.0 mit der Rechnung der 2. Mitteilung abgehakt: rechnung.mit; der neueste Vermerk gilt (Zeit, dann Kennung)', async () => {
+      m2 = await leg('Mitteilungen/2._Mitteilung_26.0110.docx'); await versenden(m2);
+      await vm({ aufgabe: m2.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json' });
+      const v = await vm({ aufgabe: m1.id, schritt: 'rechnung', von: 'Nad', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json', mit: m2.id });
+      assert.deepEqual(Object.keys(v), ['format', 'version', 'typ', 'id', 'aufgabe', 'zeit', 'von', 'schritt', 'wert', 'stand', 'mit']);
+      let x = await lies(m1.id);
+      assert.equal(x.rechnung.mit, m2.id); assert.equal(x.rechnung.stand, 'Abrechnung/26.0110_Aufwand_2026-08-16.json'); assert.equal(x.rechnungSpaeter, null); assert.equal(x.abgeschlossen, true);
+      assert.equal('mit' in (await lies(m2.id)).rechnung, false, 'ohne mit kein Feld');
+      // Vermerke mit fester Zeit: der neueste gilt, nicht der zuletzt geschriebene
+      const z = new Date(Date.now() + 3600e3).toISOString();
+      await vermerkDatei(m1.id, { zeit: z, schritt: 'rechnung', wert: false, spaeter: true });
+      await vermerkDatei(m1.id, { zeit: new Date(Date.now() - 3600e3).toISOString(), schritt: 'rechnung', wert: true });
+      x = await lies(m1.id); assert.deepEqual(x.rechnungSpaeter, { von: 'Nad', zeit: z }); assert.equal(x.rechnung, null); assert.equal(x.abgeschlossen, false);
+      // gleiche Zeit: Kennung entscheidet
+      const z2 = new Date(Date.now() + 7200e3).toISOString();
+      await vermerkDatei(m1.id, { id: 'ffffffff-0000-4000-8000-000000000001', zeit: z2, schritt: 'rechnung', wert: true, mit: m2.id });
+      await vermerkDatei(m1.id, { id: '00000000-0000-4000-8000-000000000001', zeit: z2, schritt: 'rechnung', wert: false, spaeter: true });
+      x = await lies(m1.id); assert.equal(x.rechnung.mit, m2.id); assert.equal(x.rechnungSpaeter, null);
+      // Kennzeichen nur, wo sie hingehören: „spaeter“ bei wert true und „mit“ bei wert false werden beim Lesen übergangen
+      const q = await leg('Mitteilungen/4._Mitteilung_26.0110.docx'); await versenden(q);
+      await vermerkDatei(q.id, { zeit: new Date(Date.now() + 9000e3).toISOString(), schritt: 'rechnung', wert: true, spaeter: true, mit: 'kein gültiges Zeichen!' });
+      x = await lies(q.id); assert.ok(x.rechnung); assert.equal(x.rechnungSpaeter, null); assert.equal('mit' in x.rechnung, false);
+      await vermerkDatei(q.id, { zeit: new Date(Date.now() + 9100e3).toISOString(), schritt: 'rechnung', wert: false, mit: m2.id });
+      x = await lies(q.id); assert.equal(x.rechnung, null); assert.equal(x.rechnungSpaeter, null); assert.equal('mit' in x.verlauf.at(-1), false);
+      assert.deepEqual((await B.projektLesen(sp)).fehler, []);
+    });
+
+    await ok('1.12.0 vermerken lehnt falsche Kombinationen ab', async () => {
+      const r = (o, re) => assert.rejects(B.vermerken(sp, { aufgabe: m2.id, von: 'Nad', ...o }), re);
+      await r({ schritt: 'rechnung', wert: true, spaeter: true }, /Später/);
+      await r({ schritt: 'rechnung', spaeter: true }, /Später/);
+      await r({ schritt: 'pdf', wert: false, spaeter: true }, /Später/);
+      await r({ schritt: 'rechnung', wert: false, spaeter: 'ja' }, /Später/);
+      await r({ schritt: 'rechnung', wert: false, mit: m1.id }, /Mit der Rechnung/);
+      await r({ schritt: 'gegenlesen', mit: m1.id }, /Mit der Rechnung/);
+      await r({ schritt: 'rechnung', mit: 'x y' }, /Mit der Rechnung/);
+      await r({ schritt: 'rechnung', mit: m2.id }, /Mit der Rechnung/);   // nicht mit sich selbst
+      // false/leer heißt „ohne“ – wie bisher
+      const v = await B.vermerken(sp, { aufgabe: m2.id, von: 'Nad', schritt: 'uebernommen', spaeter: false, mit: '' });
+      assert.equal('spaeter' in v || 'mit' in v, false);
+    });
+
+    await ok('1.12.0 Vermerke ohne die neuen Felder byte-gleich wie 1.11.0 (aus der Git-Historie)', async () => {
+      if (!alt){ console.log('   (1.11.0 nicht in der Git-Historie – übersprungen)'); return; }
+      const faelle = [{ schritt: 'gegenlesen' }, { schritt: 'pdf', pdf: 'Mitteilungen/1.pdf' }, { schritt: 'versand', empfaenger: 'e-1', datum: '2026-11-29' }, { schritt: 'rechnung', stand: 'Abrechnung/26.0110_Aufwand_2026-08-16.json' },
+        { schritt: 'rechnung', wert: false }, { schritt: 'frage', text: ' Warum? ' }, { schritt: 'faellig', wert: false }, { schritt: 'erledigt' }, { schritt: 'geloescht' }];
+      const RD = globalThis.Date, ru = globalThis.crypto.randomUUID, fest = '2026-11-29T15:30:00.000Z';
+      for (const [i, f] of faelle.entries()){
+        const dirs = [];
+        for (const M of [alt, B]){
+          const d = new Dir(await fs.mkdtemp(path.join(os.tmpdir(), 'buerokit-byte-'))), q = await d.getDirectoryHandle('26.0111 Byte', { create: true }); dirs.push(q);
+          globalThis.Date = class extends RD { constructor(...a){ super(...(a.length ? a : [fest])); } static now(){ return RD.parse(fest); } };
+          globalThis.crypto.randomUUID = () => 'abcdef01-0000-4000-8000-0000000000' + String(i).padStart(2, '0');
+          try{ await M.vermerken(q, { aufgabe: 'aufgabe-0000-0001', von: 'Nad', ...f }); }finally{ globalThis.Date = RD; globalThis.crypto.randomUUID = ru; }
+        }
+        const lesen = q => fs.readFile(path.join(q.path, '_Buero', 'vermerke', 'abcdef01-0000-4000-8000-0000000000' + String(i).padStart(2, '0') + '.json'));
+        const [a1, b1] = [await lesen(dirs[0]), await lesen(dirs[1])];
+        assert.ok(a1.equals(b1), 'Vermerk ' + f.schritt + ' weicht ab');
+        for (const q of dirs) await fs.rm(path.dirname(q.path), { recursive: true, force: true });
+      }
+    });
+
+    await ok('1.12.0 BüroKit 1.11.0 (Git-Historie) liest die neuen Vermerke ohne Fehler: später = Rechnung offen, mit = abgerechnet; alsDurchlauf gleich', async () => {
+      if (!alt){ console.log('   (1.11.0 nicht in der Git-Historie – übersprungen)'); return; }
+      const z = new Date(Date.now() + 99000e3).toISOString();
+      const m3 = await leg('Mitteilungen/5._Mitteilung_26.0110.docx'); await versenden(m3);
+      await vermerkDatei(m3.id, { zeit: z, schritt: 'rechnung', wert: false, spaeter: true });
+      const r0 = await alt.projektLesen(sp), r1 = await B.projektLesen(sp);
+      assert.deepEqual(r0.fehler, []); assert.deepEqual(r1.fehler, []);
+      const x0 = r0.aufgaben.find(y => y.id === m3.id), x1 = r1.aufgaben.find(y => y.id === m3.id);
+      assert.equal(x0.rechnung, null); assert.equal(x0.abgeschlossen, false); assert.equal(alt.offenText(x0), 'Rechnung'); assert.ok(x1.rechnungSpaeter);
+      const y0 = r0.aufgaben.find(y => y.id === m1.id); assert.ok(y0.rechnung, 'mit der 2. abgehakt: auch 1.11.0 sieht „abgerechnet“');
+      // alles außer den neuen Feldern gleich; Durchlaufzeiten byte-gleich
+      const ohneNeu = l => JSON.parse(JSON.stringify(l, (k, v) => k === 'rechnungSpaeter' || k === 'mit' || k === 'spaeter' ? undefined : v));
+      assert.deepEqual(ohneNeu(r1.aufgaben), ohneNeu(r0.aufgaben));
+      assert.equal(JSON.stringify(B.alsDurchlauf(r1.aufgaben)), JSON.stringify(alt.alsDurchlauf(r0.aufgaben)));
+      for (const a of r1.aufgaben) if (!a.rechnungSpaeter) assert.equal(B.offenText(a), alt.offenText(r0.aufgaben.find(y => y.id === a.id)));
     });
 
     // Audit Lauf 3, C8: byte-gleich mit der Projektzentrale (bisher prüfte das nur die Projektzentrale)

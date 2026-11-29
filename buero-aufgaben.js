@@ -8,7 +8,9 @@
    Jede Datei wird einmal neu geschrieben und nie geändert; zwei Kollegen können also nichts gegenseitig überschreiben.
    Der Stand eines Schritts ist einfach der neueste Vermerk dazu (Zeit, dann Kennung) – Haken setzen und wieder
    wegnehmen geht ohne Begründung. „Rechnung“ ist ein eigener Haken neben dem Versand: „erledigt“ heißt weiterhin
-   „versandt“ (Durchlaufzeiten bleiben gleich), „abgeschlossen“ heißt versandt und abgerechnet. Ältere Büroübergaben der Projektzentrale (bis 1.27, „_Buero/<Auftrags-UUID>/“) werden
+   „versandt“ (Durchlaufzeiten bleiben gleich), „abgeschlossen“ heißt versandt und abgerechnet. „Rechnung später“ ist ein Rechnungs-Haken
+   „nein“ mit `spaeter: true` (kommt mit der nächsten Mitteilung; ältere Fassungen sehen die Rechnung einfach offen), eine mit der späteren
+   Rechnung abgehakte frühere Übergabe trägt `mit: <Kennung der Aufgabe, deren Rechnung sie umfasst>`. Ältere Büroübergaben der Projektzentrale (bis 1.27, „_Buero/<Auftrags-UUID>/“) werden
    gelesen und wie Aufgaben gezeigt; neue Haken dazu landen ebenfalls in „vermerke“.
    Läuft im Browser (window.BueroAufgaben) und in Node (module.exports, für Tests). */
 (function(root){
@@ -89,7 +91,8 @@ function vermerkPruefen(o, dateiId){
   if (!o || o.format !== FORMAT || o.version !== VERSION || o.typ !== 'vermerk' || o.id !== dateiId || !ID.test(o.id)) throw Error('Unbekanntes oder beschädigtes Vermerkformat.');
   if (!gueltigeZeit(o.zeit) || typeof o.aufgabe !== 'string' || !ID.test(o.aufgabe) || !VERMERK_ARTEN.includes(o.schritt)) throw Error('Unvollständiger Vermerk.');
   return { id: o.id, aufgabe: o.aufgabe, zeit: o.zeit, von: text(o.von, 40), schritt: o.schritt, wert: o.wert !== false,
-    empfaenger: text(o.empfaenger, 80), text: text(o.text), pdf: text(o.pdf, 400), stand: text(o.stand, 400), datum: gueltigesDatum(o.datum) ? o.datum : '' };
+    empfaenger: text(o.empfaenger, 80), text: text(o.text), pdf: text(o.pdf, 400), stand: text(o.stand, 400), datum: gueltigesDatum(o.datum) ? o.datum : '',
+    ...(o.schritt === 'rechnung' && o.wert === false && o.spaeter === true ? { spaeter: true } : {}), ...(o.schritt === 'rechnung' && o.wert !== false && typeof o.mit === 'string' && ID.test(o.mit) ? { mit: o.mit } : {}) };
 }
 
 /* ---------- frühere Büroübergaben (Projektzentrale bis 1.27) ---------- */
@@ -162,10 +165,13 @@ function zustand(projekt, aufgabe, alleVermerke){
   const relevant = verlauf.filter(v => v.schritt !== 'frage' && v.schritt !== 'antwort' && v.schritt !== 'faellig' && v.schritt !== 'rechnung');
   const erledigtAm = erledigt ? (ausdruecklich && ausdruecklich.wert ? ausdruecklich.zeit : (relevant[relevant.length - 1] || {}).zeit || aufgabe.erstellt) : '';
   const rechnungNoetig = aufgabe.art === 'gutachten' && !aufgabe.alt, rechnung = rechnungNoetig ? haken('rechnung') : null;
+  // „später“ (mit der nächsten Mitteilung) = neuester Rechnungs-Vermerk ist „nein“ mit Kennzeichen; zählt nicht als abgeschlossen
+  const rv = letzter.get('rechnung'), rechnungSpaeter = rechnungNoetig && rv && !rv.wert && rv.spaeter ? { von: rv.von, zeit: rv.zeit } : null;
+  if (rechnung && rv.mit) rechnung.mit = rv.mit;
   const abgeschlossen = !geloescht && erledigt && (!rechnungNoetig || !!rechnung);
   const abgeschlossenAm = abgeschlossen ? [erledigtAm, rechnung ? rechnung.zeit : ''].sort().pop() : '';
   const status = geloescht ? 'Zurückgezogen' : erledigt ? 'Erledigt' : frage ? 'Rückfrage' : (gegenlesen || pdf || Object.keys(versand).length || uebernommen) ? 'In Bearbeitung' : 'Neu';
-  return { ...aufgabe, projekt, faellig, gegenlesen, pdf, versand, uebernommen, frage, erledigt, erledigtAm, rechnungNoetig, rechnung, abgeschlossen, abgeschlossenAm, geloescht, status, verlauf };
+  return { ...aufgabe, projekt, faellig, gegenlesen, pdf, versand, uebernommen, frage, erledigt, erledigtAm, rechnungNoetig, rechnung, rechnungSpaeter, abgeschlossen, abgeschlossenAm, geloescht, status, verlauf };
 }
 
 /* ---------- lesen ---------- */
@@ -232,8 +238,10 @@ async function aufgabeAnlegen(projektDir, a){
   await neuSchreiben(await unter(await bueroDir(projektDir, true), AUFGABEN, true), o.id + '.json', o);
   return o;
 }
-/** Haken setzen oder wegnehmen. v: {aufgabe, schritt, wert?, von, empfaenger?, text?, pdf?, stand?, datum?}
-    stand: beim Haken „Rechnung“ der BelegKit-Stand, nach dem abgerechnet wurde („Abrechnung/26.0123_Aufwand_2026-10-28.json“). */
+/** Haken setzen oder wegnehmen. v: {aufgabe, schritt, wert?, von, empfaenger?, text?, pdf?, stand?, datum?, spaeter?, mit?}
+    stand: beim Haken „Rechnung“ der BelegKit-Stand, nach dem abgerechnet wurde („Abrechnung/26.0123_Aufwand_2026-10-28.json“).
+    spaeter: nur „Rechnung“ mit wert false – kommt mit der nächsten Mitteilung. mit: nur „Rechnung“ mit wert true – Kennung der Aufgabe,
+    mit deren Rechnung diese abgerechnet ist. Ohne die beiden Felder wird der Vermerk genau wie bisher geschrieben. */
 async function vermerken(projektDir, v){
   projektPruefen(projektDir);
   if (!VERMERK_ARTEN.includes(v.schritt)) throw Error('Unbekannter Schritt.');
@@ -242,9 +250,12 @@ async function vermerken(projektDir, v){
   if (v.schritt === 'versand' && !v.empfaenger) throw Error('Empfänger fehlt.');
   if ((v.schritt === 'frage' || v.schritt === 'antwort') && !String(v.text || '').trim()) throw Error('Bitte einen Text eingeben.');
   if (v.datum && !gueltigesDatum(v.datum)) throw Error('Ungültiges Datum.');
+  if (v.spaeter != null && v.spaeter !== false && (v.spaeter !== true || v.schritt !== 'rechnung' || v.wert !== false)) throw Error('„Später“ gibt es nur bei der Rechnung, wenn sie noch nicht geschrieben ist.');
+  if (v.mit != null && v.mit !== '' && (typeof v.mit !== 'string' || !ID.test(v.mit) || v.mit === v.aufgabe || v.schritt !== 'rechnung' || v.wert === false)) throw Error('„Mit der Rechnung von …“ gibt es nur beim Haken „Rechnung geschrieben“ einer anderen Aufgabe.');
   const o = { format: FORMAT, version: VERSION, typ: 'vermerk', id: uid(), aufgabe: v.aufgabe, zeit: new Date().toISOString(), von: text(v.von, 40).trim(),
     schritt: v.schritt, wert: v.wert !== false, ...(v.empfaenger ? { empfaenger: text(v.empfaenger, 80) } : {}), ...(v.text ? { text: text(v.text).trim() } : {}),
-    ...(v.pdf ? { pdf: text(v.pdf, 400) } : {}), ...(v.stand ? { stand: text(v.stand, 400) } : {}), ...(v.datum ? { datum: v.datum } : {}) };
+    ...(v.pdf ? { pdf: text(v.pdf, 400) } : {}), ...(v.stand ? { stand: text(v.stand, 400) } : {}), ...(v.datum ? { datum: v.datum } : {}),
+    ...(v.spaeter === true ? { spaeter: true } : {}), ...(v.mit ? { mit: v.mit } : {}) };
   await neuSchreiben(await unter(await bueroDir(projektDir, true), VERMERKE, true), o.id + '.json', o);
   return o;
 }
@@ -263,7 +274,7 @@ function alsDurchlauf(aufgaben){
 /** Offene Schritte als kurzer Text („Gegenlesen · PDF · Versand 1/3 · Rechnung“). */
 function offenText(a){
   if (a.geloescht) return 'zurückgezogen';
-  const rechnung = a.rechnungNoetig && !a.rechnung && 'Rechnung';
+  const rechnung = a.rechnungNoetig && !a.rechnung && (a.rechnungSpaeter ? 'Rechnung später' : 'Rechnung');
   if (a.erledigt) return rechnung || 'erledigt';
   if (a.art !== 'gutachten') return 'offen';
   const n = a.empfaenger.length, v = Object.keys(a.versand).length;

@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 1.12.0: Tests vergleichen mit BüroKit 1.11.0 aus der Git-Historie
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -27,6 +29,7 @@ jobs:
       - run: node tests/aufgaben.cjs
         env:
           PROJEKTZENTRALE_PFLICHT: '1'
+          GIT_HISTORIE_PFLICHT: '1'
       - run: node tests/abrechnung.cjs
       - run: node tests/anschreiben.cjs
   browser-tests:
@@ -34,6 +37,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 1.12.0: Tests vergleichen mit BüroKit 1.11.0 aus der Git-Historie
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -49,3 +54,8 @@ jobs:
         run: node tests/kollegen-browser.cjs chromium
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
+      - name: Rechnung später – mit der nächsten Mitteilung (1.12.0, mit BüroKit 1.11.0 daneben)
+        run: node tests/rechnung-spaeter-browser.cjs chromium
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          GIT_HISTORIE_PFLICHT: '1'
