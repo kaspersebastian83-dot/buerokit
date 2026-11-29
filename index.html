@@ -942,7 +942,7 @@ async function mitAbhaken(p, traegerId, frueher, stand){
       catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
     }
   }finally{ S.schreiben--; }
-  let geprueft = true; try{ await projektNeu(p); }catch(e){ geprueft = false; zeichnen(); }
+  const geprueft = await nachLesen(p);
   // Codex #19 (Runde 11): wurde die Rechnung des Trägers inzwischen in einem anderen Fenster zurückgenommen? Dann die eben mitgehakten wieder auf „später“.
   const trN = geprueft && ok.length ? S.aufgaben.find(x => x.id === traegerId) : null;
   if (trN && !trN.rechnung){
@@ -950,8 +950,9 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     try{ const d = await S.archiv.getDirectoryHandle(p);
       for (const x of S.aufgaben.filter(y => y.projekt.name === p && y.rechnung && y.rechnung.mit === traegerId)){ await B.vermerken(d, { aufgabe: x.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); zurueck.push(kurzName(x)); } }
     catch(e){ /* Meldung unten */ }
-    try{ await projektNeu(p); }catch(e){ zeichnen(); }
-    bleibend('err', `Achtung: Die Rechnung der ${esc(kurzName(trN))} wurde inzwischen zurückgenommen (anderes Fenster). ${zurueck.length ? `Die ${esc(aufzaehlen(zurueck))} ${zurueck.length === 1 ? 'steht' : 'stehen'} deshalb wieder unter „Rechnung später“.` : 'Bitte die früheren Mitteilungen prüfen.'}`);
+    const ok2 = await nachLesen(p), t2 = S.aufgaben.find(x => x.id === traegerId);   // Codex #19 (Runde 12): danach noch einmal nachsehen
+    bleibend('err', `Achtung: Die Rechnung der ${esc(kurzName(trN))} wurde inzwischen zurückgenommen (anderes Fenster). ${zurueck.length ? `Die ${esc(aufzaehlen(zurueck))} ${zurueck.length === 1 ? 'steht' : 'stehen'} deshalb wieder unter „Rechnung später“.` : 'Bitte die früheren Mitteilungen prüfen.'}`
+      + (!ok2 ? ' Danach ließ sich das Projekt nicht neu lesen – bitte gleich nachsehen.' : t2 && t2.rechnung ? ` Inzwischen ist sie aber wieder als geschrieben vermerkt (${esc(nameVon(t2.rechnung.von) || t2.rechnung.von)}) – bitte absprechen, ob die früheren damit abgerechnet sind.` : ''));
     return;
   }
   if (ok.length && !geprueft) bleibend('err', `Mitgehakt (${esc(aufzaehlen(ok))}), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft. Bitte gleich nachsehen.`);
@@ -960,6 +961,14 @@ async function mitAbhaken(p, traegerId, frueher, stand){
   if (ok.length) bleibend('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
   if (nicht.length) bleibend('err', `Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
+}
+/** Nach Folge-Vermerken: frisch und vollständig lesen und die Liste damit zeigen. true = geprüfter Stand (dann gilt S.aufgaben für dieses Projekt),
+    false = nicht (vollständig) lesbar – Prüfungen danach wären mit altem Stand (Codex #19, Runde 12) */
+async function nachLesen(p){
+  const f = await frischLesen(p);
+  if (f.aufgaben){ S.aufgaben = S.aufgaben.filter(a => a.projekt.name !== p).concat(f.aufgaben); S.fehler = S.fehler.filter(x => !x.startsWith(p + ':')); zeichnen(); mittLesen(p); return true; }
+  try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  return false;
 }
 /** Projekt frisch und vollständig lesen (für Folgeschritte nach einem Vermerk): { dir, aufgaben } oder { grund } – auch bei einer unlesbaren Einzeldatei */
 async function frischLesen(p){
@@ -993,7 +1002,7 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
     }
   }finally{ S.schreiben--; }
   // Codex #19 (Runde 9): ohne frisches Lesen danach lässt sich nicht prüfen, ob gleichzeitig jemand abgerechnet hat – dann sagen, statt mit altem Stand zu prüfen
-  let geprueft = true; try{ await projektNeu(p); }catch(e){ geprueft = false; zeichnen(); }
+  const geprueft = await nachLesen(p);
   if (ok.length && !geprueft) bleibend('err', `Zurückgesetzt (${esc(aufzaehlen(ok))}), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft. Bitte gleich unter „Rechnung später“ und „Diese Woche erledigt“ nachsehen.`);
   if (ok.length) bleibend('ok', `Rechnung zurückgenommen – die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} wieder unter „Rechnung später“.`);
   // Codex #19 (Runde 7): hat eine Kollegin die Rechnung des Trägers fast gleichzeitig wieder als geschrieben vermerkt? Dann warnen –

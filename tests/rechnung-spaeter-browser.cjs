@@ -319,7 +319,7 @@ let browser, server, altRoot = '';
   assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig eigens vermerkt/);
   assert.doesNotMatch(await page.locator('#hinweise').innerText(), /26\.0137[^\n]*wieder als geschrieben/);
   ok('H6: frühere fast gleichzeitig eigens abgerechnet, während sie zurückgesetzt wird → Warnung');
-  // H7: 1. vor dem Fragen frisch lesen, 2. nach dem eigenen Haken, 3. nach dem Zurücksetzen → nur der 3. scheitert
+  // H7: Lesevorgänge beim Zurücknehmen: 1. vor dem Fragen, 2. nach dem eigenen Haken, 3. vor dem Zurücksetzen, 4. danach → nur der 4. scheitert
   await mod(H7, 'vermerken', { aufgabe: h71, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' }); await page.waitForTimeout(15);
   await mod(H7, 'vermerken', { aufgabe: h72, schritt: 'rechnung', von: 'Ben' }); await page.waitForTimeout(15);
   await mod(H7, 'vermerken', { aufgabe: h71, schritt: 'rechnung', von: 'Ben', mit: h72 });
@@ -327,7 +327,7 @@ let browser, server, altRoot = '';
   await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
   const eH72 = karte('#g-erledigt', '2._Mitteilung_26.0138');
   await aufklappen(eH72);
-  await page.evaluate(() => { const echt = window.projektNeu; let n = 0; window.__echt = () => { window.projektNeu = echt; }; window.projektNeu = async x => { if (++n === 3) throw Error('Laufwerk kurz weg'); return echt(x); }; });
+  await page.evaluate(() => { const B = window.BueroAufgaben, echt = B.projektLesen; let n = 0; window.__echt = () => { B.projektLesen = echt; }; B.projektLesen = async d => { if (++n === 4) throw Error('Laufwerk kurz weg'); return echt(d); }; });
   await eH72.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
   await page.locator('#hinweise', { hasText: 'ist nicht geprüft' }).waitFor(); await fertig();
   await page.evaluate(() => window.__echt());
