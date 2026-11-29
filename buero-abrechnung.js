@@ -541,10 +541,14 @@ function standDifferenz(alt, neu, optionen){
   for (const t of neu.titel) for (const z of t.zeilen){ const r = zeileVon(z.key, A.get(z.key), N.get(z.key)); if (typeof r === 'string') return nein(r); zeilen.set(z.key, { r, titelNr: t.nr }); }
   for (const t of alt.titel) for (const z of t.zeilen) if (!N.has(z.key)){ const r = zeileVon(z.key, A.get(z.key), null); if (typeof r === 'string') return nein(r); zeilen.set(z.key, { r, titelNr: t.nr }); }
   const alle = [...zeilen.values()].map(x => x.r), mehr = alle.filter(r => r.art === 'mehr'), weniger = alle.filter(r => r.art === 'weniger');
-  // V7: 3.002 bekommt den festen Anteil noch einmal – nur wenn die neuen Angaben 3.002 haben und es überhaupt etwas Neues gibt
-  const nb = zeilen.get('neben');
+  // V7: 3.002 bekommt den festen Anteil noch einmal – nur wenn die neuen Angaben 3.002 haben und es überhaupt etwas Neues gibt.
+  // Basti, 29.11.2026, 21:12: und nur, wenn mit der Teilrechnung eine neue Mitteilung (neuer abgerechneter Bericht) kommt – ein reiner
+  // Nachtrag (z. B. 0,7 Std.) verschickt keinen Bericht.
+  const nb = zeilen.get('neben'), berNeu = berichteAus(neu).filter(x => !berichteAus(alt).includes(x));
   // Review M3: hatte die Grundlage noch kein 3.002, steckt der feste Anteil schon im neuen Betrag – nicht noch einmal
-  if (nb && N.has('neben') && A.has('neben') && nb.r.art !== 'weniger' && (mehr.length > (nb.r.art === 'mehr' ? 1 : 0) || nb.r.art === 'mehr')){
+  const etwasNeu = nb && N.has('neben') && A.has('neben') && nb.r.art !== 'weniger' && (mehr.length > (nb.r.art === 'mehr' ? 1 : 0) || nb.r.art === 'mehr');
+  if (etwasNeu && !berNeu.length && fester && fester.betrag > 0) hinweise.push({ art: 'grau', text: `Ohne neue Mitteilung kein fester Anteil (Versand/Porto) bei ${nb.r.nr || '3.002'} – mit dieser Rechnung wird kein neuer Bericht verschickt.` });
+  if (etwasNeu && berNeu.length){
     if (fester && fester.fehler) hinweise.push({ art: 'gelb', text: `Ob bei ${nb.r.nr || '3.002'} der feste Anteil (Versand/Porto) noch einmal dazukommt, ließ sich nicht lesen (BelegKit-Einstellungen: ${fester.fehler}) – BüroKit rechnet ihn nicht ein, bitte in BelegKit nachsehen.` });
     else if (fester && fester.betrag > 0){
       const r = nb.r;

@@ -192,7 +192,8 @@ let browser, server, altRoot = '';
   assert.match(await kB.locator('[data-weniger] [data-akt="frage"]').getAttribute('data-vorgabe'), /^Zur 2\. Mitteilung: Seit der Rechnung vom \d\d\.\d\d\.\d{4} \(1\. Mitteilung\) ist in BelegKit weniger geworden – Chloridanalyse\(n\) \(Wischproben\): jetzt 4, abgerechnet 6\. Gutschrift oder Fehler\?/);
   assert.ok((await kB.locator('[data-vergleich-hinweis]').allInnerTexts()).some(t => /^Fahrt, Spesen oder Übernachtung ohne neuen Ortstermin – Nachtrag\?/.test(t)), 'V8 (nur km neu)');
   const kopieB = await kopiere(kB);
-  assert.doesNotMatch(kopieB, /Chlorid|2\.008/); assert.match(kopieB, /\r\n1\.004\tFahrkosten\t0,1\tkm\r\n/); assert.match(kopieB, /\r\n3\.003\tProbenehmer\t0,7\tStd\.\r\n/);
+  assert.doesNotMatch(kopieB, /Chlorid|2\.008/); assert.doesNotMatch(kopieB, /3\.002/, 'reiner Nachtrag: kein fester Anteil (Basti, 29.11.2026)');
+  assert.ok((await kB.locator('[data-vergleich-hinweis]').allInnerTexts()).some(t => /^Ohne neue Mitteilung kein fester Anteil/.test(t))); assert.match(kopieB, /\r\n1\.004\tFahrkosten\t0,1\tkm\r\n/); assert.match(kopieB, /\r\n3\.003\tProbenehmer\t0,7\tStd\.\r\n/);
   assert.ok(kopieB.split('\r\n').filter(z => /^\d/.test(z)).every(z => !/^-|\t-/.test(z.split('\t')[2]) && Number(z.split('\t')[2].replace(',', '.')) > 0), 'nie eine negative Menge');
   ok('B: weniger geworden → rot, nicht kopiert, Rückfrage vorbereitet; 0,7 Std./0,1 km exakt');
 

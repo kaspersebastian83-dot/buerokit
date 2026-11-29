@@ -254,7 +254,13 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       const mitStd = roh('_4'); mitStd.titel[0].zeilen[0].menge = 10.5;
       assert.ok(R.standDifferenz(g3, R.standPruefen(mitStd, PV), F15).hinweise.some(x => /^Stunden ohne neuen Ortstermin – Nachtrag\?/.test(x.text)), 'V8 mit Stunden');
       assert.deepEqual(d.storniert, ['P11 Chlorid', 'P12 Chlorid']);
-      assert.deepEqual([zeile(d, 'neben').art, zeile(d, 'neben').betragOhne, zeile(d, 'neben').fester, zeile(d, 'neben').betrag], ['mehr', 0, 15, 15], 'V7: jede Teilrechnung trägt den festen Anteil noch einmal');
+      // Basti, 29.11.2026, 21:12: fester Anteil nur, wenn eine neue Mitteilung mitkommt – 3→4 ist ein reiner Nachtrag
+      assert.deepEqual([zeile(d, 'neben').art, zeile(d, 'neben').fester], ['gleich', 0], 'kein neuer Bericht: kein fester Anteil, 3.002 nicht in der Kopie');
+      assert.ok(!/3\.002/.test(t)); assert.ok(d.hinweise.some(x => x.art === 'grau' && /^Ohne neue Mitteilung kein fester Anteil/.test(x.text)));
+      assert.ok(!R.standDifferenz(g3, g4, { fester: { betrag: 0 } }).hinweise.some(x => /Ohne neue Mitteilung/.test(x.text)), 'ohne eingetragenen Anteil kein Hinweis');
+      const mehrSeiten = roh(''); mehrSeiten.seiten = 14; const nbS = mehrSeiten.titel[2].zeilen.find(z => z.key === 'neben'); nbS.preis = nbS.gesamt = 70;
+      const dS = R.standDifferenz(g1, R.standPruefen(mehrSeiten, PV), F15);
+      assert.deepEqual([zeile(dS, 'neben').art, zeile(dS, 'neben').betrag, zeile(dS, 'neben').fester], ['mehr', 5, 0], 'mehr Seiten derselben Mitteilung: Betrag ja, fester Anteil nein');
     });
 
     await ok('kein Vergleich: Zeile ohne festen Namen, doppelte Position, andere Einheit, Menge fehlt – Grund genannt', async () => {
