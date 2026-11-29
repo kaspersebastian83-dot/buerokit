@@ -14,6 +14,7 @@
 //  H4. (Codex #19, Runde 6) dazu scheitert das Lesen nach dem Zurücknehmen → Warnung, obwohl das Fenster die Mit-Abhakung nicht kannte
 //  H5. (Codex #19, Runde 7) Kollegin hakt die aktuelle Rechnung fast gleichzeitig wieder ab, während die frühere zurückgesetzt wird → Warnung
 //  H6. (Codex #19, Runde 8) Kollegin rechnet die frühere eigens ab, unmittelbar bevor sie zurückgesetzt wird → Warnung
+//  H7. (Codex #19, Runde 9) Lesen nach dem Zurücksetzen scheitert → „nicht geprüft“ statt Prüfung mit altem Stand
 //  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
@@ -86,7 +87,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', H7 = '26.0138 Ungeprueft Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -102,6 +103,7 @@ let browser, server, altRoot = '';
   const [h41, h42] = await anlegen(H4, { n: 2 });
   const [h51, h52] = await anlegen(H5, { n: 2 });
   const [h61, h62] = await anlegen(H6, { n: 2 });
+  const [h71, h72] = await anlegen(H7, { n: 2 });
   await anlegen(D6, { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
@@ -314,6 +316,20 @@ let browser, server, altRoot = '';
   assert.match(await page.locator('#hinweise').innerText(), /Achtung: Ben Test hat die Rechnung der 1\. Mitteilung fast gleichzeitig eigens vermerkt/);
   assert.doesNotMatch(await page.locator('#hinweise').innerText(), /26\.0137[^\n]*wieder als geschrieben/);
   ok('H6: frühere fast gleichzeitig eigens abgerechnet, während sie zurückgesetzt wird → Warnung');
+  // H7: 1. vor dem Fragen frisch lesen, 2. nach dem eigenen Haken, 3. nach dem Zurücksetzen → nur der 3. scheitert
+  await mod(H7, 'vermerken', { aufgabe: h71, schritt: 'rechnung', wert: false, spaeter: true, von: 'Ben' }); await page.waitForTimeout(15);
+  await mod(H7, 'vermerken', { aufgabe: h72, schritt: 'rechnung', von: 'Ben' }); await page.waitForTimeout(15);
+  await mod(H7, 'vermerken', { aufgabe: h71, schritt: 'rechnung', von: 'Ben', mit: h72 });
+  await neuLesen();
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eH72 = karte('#g-erledigt', '2._Mitteilung_26.0138');
+  await aufklappen(eH72);
+  await page.evaluate(() => { const echt = window.projektNeu; let n = 0; window.__echt = () => { window.projektNeu = echt; }; window.projektNeu = async x => { if (++n === 3) throw Error('Laufwerk kurz weg'); return echt(x); }; });
+  await eH72.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  await page.locator('#hinweise', { hasText: 'ist nicht geprüft' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Zurückgesetzt \(1\. Mitteilung\), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft/);
+  ok('H7: Lesen nach dem Zurücksetzen scheitert → Hinweis „nicht geprüft“');
 
   // ---------- I ----------
   const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');

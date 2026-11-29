@@ -941,9 +941,10 @@ async function mitAbhaken(p, traegerId, frueher, stand){
       catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
     }
   }finally{ S.schreiben--; }
-  try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  let geprueft = true; try{ await projektNeu(p); }catch(e){ geprueft = false; zeichnen(); }
+  if (ok.length && !geprueft) bleibend('err', `Mitgehakt (${esc(aufzaehlen(ok))}), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft. Bitte gleich nachsehen.`);
   // Codex #19 (Runde 6): hat eine Kollegin eine der früheren fast gleichzeitig selbst abgerechnet? Dann warnen (wie beim eigenen Haken)
-  for (const s0 of frueher){ const g = gleichzeitigVon(s0.id, 'rechnung'); if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(s0))} fast gleichzeitig vermerkt (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`); }
+  for (const s0 of geprueft ? frueher : []){ const g = gleichzeitigVon(s0.id, 'rechnung'); if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(s0))} fast gleichzeitig vermerkt (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`); }
   if (ok.length) bleibend('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
   if (nicht.length) bleibend('err', `Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
@@ -979,17 +980,19 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
       catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
     }
   }finally{ S.schreiben--; }
-  try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  // Codex #19 (Runde 9): ohne frisches Lesen danach lässt sich nicht prüfen, ob gleichzeitig jemand abgerechnet hat – dann sagen, statt mit altem Stand zu prüfen
+  let geprueft = true; try{ await projektNeu(p); }catch(e){ geprueft = false; zeichnen(); }
+  if (ok.length && !geprueft) bleibend('err', `Zurückgesetzt (${esc(aufzaehlen(ok))}), aber die Liste ließ sich danach nicht neu lesen – ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft. Bitte gleich unter „Rechnung später“ und „Diese Woche erledigt“ nachsehen.`);
   if (ok.length) bleibend('ok', `Rechnung zurückgenommen – die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} wieder unter „Rechnung später“.`);
   // Codex #19 (Runde 7): hat eine Kollegin die Rechnung des Trägers fast gleichzeitig wieder als geschrieben vermerkt? Dann warnen –
   // die früheren stehen sichtbar unter „Rechnung später“ („… ohne diese abgerechnet“), nichts gilt still als erledigt.
   // Codex #19 (Runde 8): hat eine Kollegin eine der zurückgesetzten fast gleichzeitig eigens abgerechnet (Haken ohne „mit“)? Dann warnen.
   const seit = new Date(Date.now() - 15 * 60000).toISOString();
-  for (const n of frueher){ const x = S.aufgaben.find(y => y.id === n.id);
+  for (const n of geprueft ? frueher : []){ const x = S.aufgaben.find(y => y.id === n.id);
     const g = x && x.verlauf.find(v => v.schritt === 'rechnung' && v.wert && !v.mit && maNorm(v.von) !== maNorm(ich()) && v.zeit >= seit);
     if (g && ok.includes(kurzName(x))) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung der ${esc(kurzName(x))} fast gleichzeitig eigens vermerkt (${esc(deZeit(g.zeit))}). Jetzt steht sie unter „Rechnung später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`); }
   // nur, wenn sie im frisch gelesenen Stand wieder abgerechnet ist (nicht die ursprüngliche Rechnung von vorhin)
-  const tA = S.aufgaben.find(x => x.id === traegerId), gT = ok.length && tA && tA.rechnung ? tA.rechnung : null;
+  const tA = S.aufgaben.find(x => x.id === traegerId), gT = geprueft && ok.length && tA && tA.rechnung ? tA.rechnung : null;
   if (gT) bleibend('err', `Achtung: ${esc(nameVon(gT.von) || gT.von)} hat die Rechnung der ${esc(kurzName(tA))} fast gleichzeitig wieder als geschrieben vermerkt (${esc(deZeit(gT.zeit))}). Die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} jetzt unter „Rechnung später“ – bitte absprechen, ob sie mit dieser Rechnung abgerechnet ${ok.length === 1 ? 'ist' : 'sind'}.`);
   if (nicht.length) bleibend('', `Inzwischen anders vermerkt, nicht geändert: ${esc(nicht.join(', '))}.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – gilt noch als abgerechnet. Bitte dort im Rechnungs-Schritt „rückgängig“ klicken.`);
