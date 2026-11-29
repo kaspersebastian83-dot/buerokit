@@ -839,10 +839,11 @@ async function vermerk(projekt, v){
     return false;
   }
   // 1.12.0 (Codex #19): gespeichert ist gespeichert – scheitert nur das Neulesen, gilt der Haken trotzdem (Folgeschritte laufen weiter)
+  let ergebnis = true;
   try{ await projektNeu(projekt); }
-  catch(e){ bleibend('', `Gespeichert (${esc(projekt)}), aber die Liste ließ sich gerade nicht neu lesen (${esc(e.message)}) – sie liest sich gleich von selbst neu.`); }
+  catch(e){ ergebnis = 'ungeprueft'; bleibend('', `Gespeichert (${esc(projekt)}), aber die Liste ließ sich gerade nicht neu lesen (${esc(e.message)}) – sie liest sich gleich von selbst neu.`); }
   finally{ S.schreiben--; if (!S.schreiben) zeichnen(); }
-  return true;
+  return ergebnis;   // true | 'ungeprueft' (gespeichert, aber ohne frischen Stand danach) – beides heißt „gespeichert“
 }
 /** Haken setzen/wegnehmen (Schritt-Leiste, Hauptknopf, Versandt ✓, Rechnung) */
 async function haken(el){
@@ -890,7 +891,7 @@ async function haken(el){
     gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
     if (gespeichert && rueck) await mitZuruecknehmen(p, aId, mitAbh);   // findet die abgehakten früheren selbst im frischen Stand
     if (gespeichert && schritt === 'rechnung' && an){
-      g = gleichzeitigVon(aId, 'rechnung');
+      if (gespeichert === 'ungeprueft') bleibend('err', 'Rechnung vermerkt. ' + UNGEPRUEFT); else g = gleichzeitigVon(aId, 'rechnung');
       if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
     }
   }finally{ if (folgt){ S.schreiben--; if (!S.schreiben) zeichnen(); } }
@@ -997,29 +998,42 @@ async function mitZuruecknehmen(p, traegerId, bekannt){
   if (nicht.length) bleibend('', `Inzwischen anders vermerkt, nicht geändert: ${esc(nicht.join(', '))}.`);
   if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – gilt noch als abgerechnet. Bitte dort im Rechnungs-Schritt „rückgängig“ klicken.`);
 }
+const UNGEPRUEFT = 'Ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft – bitte gleich nachsehen.';
+/** Vor „später“ / „doch jetzt“: frisch und vollständig lesen; eine unlesbare Einzeldatei (z. B. halb geschriebener Haken) heißt: nichts schreiben */
+async function vorRechnungsWechsel(p, aId){
+  const schon = await schonAbgerechnet(p, aId);
+  if (schon){ stopp(schon + ' Nichts gespeichert.'); return false; }
+  const f = await frischLesen(p);   // Codex #19 (Runde 10)
+  if (!f.aufgaben){ bleibend('err', `Das Projekt ließ sich gerade nicht vollständig lesen (${esc(f.grund)}) – nichts gespeichert, bitte gleich noch einmal.`); return false; }
+  const a = f.aufgaben.find(x => x.id === aId);
+  if (a && a.rechnung){ stopp(`Die Rechnung hat ${esc(nameVon(a.rechnung.von) || a.rechnung.von)} schon geschrieben (${esc(deZeit(a.rechnung.zeit))}). Nichts gespeichert.`); return false; }
+  return true;
+}
 /** „Später – mit der nächsten Mitteilung“ und „Wieder später“ (B5): Vermerk Rechnung „nein“ mit Kennzeichen, vorher frisch lesen */
 async function rechnungSpaeterSetzen(p, aId, wieder){
   if (!ich()){ zeichnen(); hinweis('err', 'Bitte zuerst dein Kürzel wählen.'); ichFragen(); return; }
   const a0 = S.aufgaben.find(x => x.id === aId); if (!a0) return;
   if (!confirm(`${wieder ? 'Noch einmal warten? ' : ''}Die Rechnung für die ${kurzName(a0)} kommt dann mit der nächsten Mitteilung dieses Projekts. BüroKit erinnert dich nach ${SPAETER_WOCHEN} Wochen, falls keine kommt.`)) return;
-  const schon = await schonAbgerechnet(p, aId);
-  if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+  if (!(await vorRechnungsWechsel(p, aId))) return;
   const a = S.aufgaben.find(x => x.id === aId);
   if (!a || a.geloescht){ stopp('Diese Aufgabe gibt es inzwischen nicht mehr. Nichts gespeichert.'); return; }
   if (a.rechnungSpaeter && !wieder) return;   // eine Kollegin war schneller – steht schon unter „Rechnung später“
-  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false, spaeter: true })){
+  const ges = await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false, spaeter: true });
+  if (ges === 'ungeprueft') bleibend('err', 'Auf „später“ gestellt. ' + UNGEPRUEFT);
+  else if (ges){
     const g = gleichzeitigVon(aId, 'rechnung');
     if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie auf „später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
   }
 }
 /** „Doch jetzt abrechnen“ (B3): Vermerk Rechnung „nein“ ohne Kennzeichen – die Karte steht wieder unter „Rechnung schreiben“ */
 async function rechnungJetzt(p, aId){
-  const schon = await schonAbgerechnet(p, aId);
-  if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+  if (!(await vorRechnungsWechsel(p, aId))) return;
   const a = S.aufgaben.find(x => x.id === aId);
   if (!a || a.geloescht || !a.rechnungSpaeter) return;
-  if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false })){
+  const ges = await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false });
+  if (ges){
     S.offen.add(aId); if (a.rechnungNoetig) abrLesen(p); zeichnen();
+    if (ges === 'ungeprueft'){ bleibend('err', 'Wieder auf „jetzt“ gestellt. ' + UNGEPRUEFT); return; }
     const g = gleichzeitigVon(aId, 'rechnung');   // Codex #19 (Runde 6): Kollegin hat sie fast gleichzeitig als geschrieben vermerkt
     if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie wieder offen – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
   }

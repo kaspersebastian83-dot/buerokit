@@ -17,6 +17,7 @@
 //  H7. (Codex #19, Runde 9) Lesen nach dem Zurücksetzen scheitert → „nicht geprüft“ statt Prüfung mit altem Stand
 //  D6/D7. (Codex #19, Runde 6) Kollegin rechnet fast gleichzeitig selbst ab (beim Mithaken bzw. bei „Doch jetzt abrechnen“) → Warnung
 //  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
+//  J. (Codex #19, Runde 10) halb geschriebene Vermerk-Datei im Projekt → „später“ speichert nichts; Neulesen nach „später“ scheitert → „nicht geprüft“
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
 // node tests/rechnung-spaeter-browser.cjs [chromium]   (braucht die Git-Historie bis 1.11.0, in CI fetch-depth 0)
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
@@ -87,7 +88,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', H7 = '26.0138 Ungeprueft Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D2 = '26.0128 Zurueck Ka', D3 = '26.0129 Lesefehler Ka', D4 = '26.0130 Gesperrt Ka', H3 = '26.0132 Veraltet Ka', H4 = '26.0135 Unlesbar Ka', H5 = '26.0136 Wieder Ka', H6 = '26.0137 Eigens Ka', H7 = '26.0138 Ungeprueft Ka', J = '26.0139 Halb Ka', D6 = '26.0133 Zugleich Ka', D7 = '26.0134 Jetzt Ka', D5 = '26.0131 Zurueckgenommen Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -104,6 +105,7 @@ let browser, server, altRoot = '';
   const [h51, h52] = await anlegen(H5, { n: 2 });
   const [h61, h62] = await anlegen(H6, { n: 2 });
   const [h71, h72] = await anlegen(H7, { n: 2 });
+  await anlegen(J, { n: 1 });
   await anlegen(D6, { n: 2 }); await anlegen(D7, { n: 1 });
   const [d51, d52] = await anlegen(D5, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
@@ -506,6 +508,31 @@ let browser, server, altRoot = '';
   await karte('section.rechnung', '2._Mitteilung_26.0126').locator('.verlauf summary').click();
   assert.match(await karte('section.rechnung', '2._Mitteilung_26.0126').locator('.verlauf').innerText(), /Rechnung später \(mit der nächsten Mitteilung\)[\s\S]*Rechnung wieder jetzt/);
   ok('F: „frühere Rechnung … ohne Angaben aus BelegKit“; „Doch jetzt abrechnen“ → zurück, Verlauf „Rechnung wieder jetzt“');
+
+  // ---------- J ----------
+  await page.evaluate(async n => { const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(n);
+    const v = await (await p.getDirectoryHandle('_Buero')).getDirectoryHandle('vermerke'); const w = await (await v.getFileHandle('aaaaaaaa-0000-4000-8000-00000000beef.json', { create: true })).createWritable(); await w.write(''); await w.close(); }, J);
+  await neuLesen();
+  const kJ = karte('section.rechnung', '1._Mitteilung_26.0139');
+  await aufklappen(kJ);
+  const anzahl = async () => Object.keys(await dateien(J)).filter(k => k.startsWith('_Buero/vermerke/')).length;
+  const nJ = await anzahl();
+  await kJ.locator('button[data-akt="spaeter"]').click();
+  await page.locator('#hinweise', { hasText: 'nichts gespeichert, bitte gleich noch einmal' }).waitFor(); await fertig();
+  assert.match(await page.locator('#hinweise').innerText(), /Das Projekt ließ sich gerade nicht vollständig lesen \(.*leer.*\) – nichts gespeichert/);
+  assert.equal(await anzahl(), nJ, 'nichts gespeichert');
+  await page.evaluate(async n => { const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(n);
+    await (await (await p.getDirectoryHandle('_Buero')).getDirectoryHandle('vermerke')).removeEntry('aaaaaaaa-0000-4000-8000-00000000beef.json'); }, J);
+  await neuLesen();
+  // Neulesen nach dem Speichern scheitert (Aufrufe: 1. schonAbgerechnet, 2. nach dem Vermerk)
+  await page.evaluate(() => { const echt = window.projektNeu; let n = 0; window.__echt = () => { window.projektNeu = echt; }; window.projektNeu = async x => { if (++n === 2) throw Error('Laufwerk kurz weg'); return echt(x); }; });
+  await aufklappen(karte('section.rechnung', '1._Mitteilung_26.0139'));
+  await karte('section.rechnung', '1._Mitteilung_26.0139').locator('button[data-akt="spaeter"]').click();
+  await page.locator('#hinweise', { hasText: 'Auf „später“ gestellt.' }).waitFor(); await fertig();
+  await page.evaluate(() => window.__echt());
+  assert.match(await page.locator('#hinweise').innerText(), /Auf „später“ gestellt\. Ob eine Kollegin fast gleichzeitig abgerechnet hat, ist nicht geprüft/);
+  assert.equal((await vermerke(J)).at(-1).spaeter, true);
+  ok('J: unvollständig lesbar → „später“ speichert nichts; Neulesen danach scheitert → „nicht geprüft“');
 
   // ---------- G ----------
   if (altRoot){
