@@ -393,7 +393,8 @@ async function festerAnteil(archivDir){
     if (roh != null && typeof roh !== 'string' && typeof roh !== 'number') return { fehler: 'fester Anteil ist keine Zahl' };
     const n = zahlText(roh);
     if (Number.isNaN(n) || n < 0) return { fehler: `fester Anteil „${str(roh).slice(0, 40)}“ ist keine Zahl` };
-    return { betrag: Math.round(n * 100) / 100 };
+    const satz = k => { const v = o.saetze && o.saetze[k]; if (v != null && typeof v !== 'string' && typeof v !== 'number') return null; const x = zahlText(v); return Number.isNaN(x) || x < 0 || !str(v).trim() ? null : x; };
+    return { betrag: Math.round(n * 100) / 100, seite: satz('seite'), foto: satz('foto') };
   }catch(e){ return { fehler: `„${EINST}“ ist nicht lesbar (${e.message || e})` }; }
 }
 
@@ -419,9 +420,38 @@ const berichtName = stamm => { const m = /^(\d+)\._?\s*Mitteilung/i.exec(stamm);
 const uebernachtungen = zusatz => { const m = /^\s*(\d+(?:[.,]\d+)?)\s+Übernachtung/.exec(str(zusatz)); return m ? Number(m[1].replace(',', '.')) : null; };
 const mitZahl = (n, eins, viele) => `${fmt(Math.abs(n))} ${Math.abs(n) === 1 ? eins : viele}`;
 
+/** Review M4: Was einmal abgerechnet war, gilt als abgerechnet – auch wenn es in der letzten Rechnung weniger war (das Weniger wird nie
+    kopiert, also nie gutgeschrieben). → Angaben mit dem Höchstwert je Position über die Grundlage und alle früheren Rechnungen,
+    dazu die Positionen, bei denen eine frühere Rechnung mehr hatte. Wirft (Text) bei Zeilen ohne festen Namen. */
+function hoechststand(alt, frueher){
+  const wert = (key, z) => key === 'hotel' || key === 'neben' ? (z.gesamt != null ? z.gesamt : z.preis) : z.menge;
+  const titel = alt.titel.map(t => ({ ...t, zeilen: t.zeilen.map(z => ({ ...z })) })), hoeher = [];
+  const finde = key => { for (const t of titel) for (const z of t.zeilen) if (z.key === key) return z; return null; };
+  let seiten = alt.seiten, fotos = alt.fotos;
+  const ort = new Set(alt.ortstermine || []), hinweise = [...alt.hinweise], quellen = [...alt.quellen];
+  for (const f of frueher || []){
+    for (const t of f.titel) for (const z of t.zeilen){
+      if (!z.key) throw `in den Angaben einer früheren Rechnung hat „${z.text || z.nr || '?'}“ keinen festen Namen`;
+      const da = finde(z.key), w = wert(z.key, z);
+      if (!da){ let ziel = titel.find(x => x.nr === t.nr); if (!ziel){ ziel = { ...t, zeilen: [] }; titel.push(ziel); } ziel.zeilen.push({ ...z }); hoeher.push({ key: z.key, text: z.text, alt: 0, max: w }); continue; }
+      const wd = wert(z.key, da);
+      if (w != null && (wd == null || Math.round(w * 100) > Math.round(wd * 100))){
+        const e = hoeher.find(x => x.key === z.key);
+        if (e) e.max = w; else hoeher.push({ key: z.key, text: z.text, alt: wd, max: w });
+        Object.assign(da, { menge: z.menge, preis: z.preis, gesamt: z.gesamt, zusatz: z.zusatz });
+      }
+    }
+    if (f.seiten != null && seiten != null) seiten = Math.max(seiten, f.seiten); else if (f.seiten == null) seiten = null;
+    if (f.fotos != null && fotos != null) fotos = Math.max(fotos, f.fotos); else if (f.fotos == null) fotos = null;
+    if (Array.isArray(f.ortstermine)) f.ortstermine.forEach(d => ort.add(d));
+    hinweise.push(...f.hinweise); quellen.push(...f.quellen);
+  }
+  return { stand: { ...alt, titel, seiten, fotos, ortstermine: alt.ortstermine ? [...ort].sort() : null, hinweise, quellen }, hoeher };
+}
+
 /**
  * Unterschied zweier Angaben (rein, ohne Dateien). alt = Angaben der letzten Rechnung, neu = neueste Angaben (beide aus standPruefen).
- * optionen.fester: Ergebnis von festerAnteil() (V7) – fehlt es, kein Zuschlag.
+ * optionen.fester: Ergebnis von festerAnteil() (V7) – fehlt es, kein Zuschlag. optionen.frueher: Angaben weiterer früherer Rechnungen (Review M4).
  * → { ok, grund, titel: [{nr, text, textNeu, zeilen: [Zeile]}], mehr: [Zeile], weniger: [Zeile], nichts, neueTermine, storniert, berichteNeu, hinweise: [{art, text}] }
  *   Zeile: {key, nr, text, einheit, art: 'mehr'|'weniger'|'gleich', menge (Unterschied, > 0 bei „mehr“), jetzt, abgerechnet, neu, weg,
  *           pauschal, betrag, betragOhne, fester, gesamt (Vorschau), erklaerung}
@@ -429,6 +459,11 @@ const mitZahl = (n, eins, viele) => `${fmt(Math.abs(n))} ${Math.abs(n) === 1 ? e
 function standDifferenz(alt, neu, optionen){
   const nein = grund => ({ ok: false, grund, titel: [], mehr: [], weniger: [], nichts: false, neueTermine: null, storniert: [], berichteNeu: [], hinweise: [] });
   if (!alt || !neu || !Array.isArray(alt.titel) || !Array.isArray(neu.titel)) return nein('Angaben fehlen');
+  const letzte = alt;
+  let hoeher = [];
+  if (optionen && Array.isArray(optionen.frueher) && optionen.frueher.length){
+    try{ const h = hoechststand(alt, optionen.frueher); alt = h.stand; hoeher = h.hoeher; }catch(e){ if (typeof e === 'string') return nein(e); throw e; }
+  }
   const index = (stand, wer) => {
     const m = new Map();
     for (const t of stand.titel) for (const z of t.zeilen){
@@ -441,6 +476,9 @@ function standDifferenz(alt, neu, optionen){
   const A = index(alt, 'der Rechnung'), N = index(neu, 'von jetzt');
   if (typeof A === 'string') return nein(A);
   if (typeof N === 'string') return nein(N);
+  // Review S4: weggefallene und neue Position mit gleicher Nummer oder gleichem Text – vermutlich in BelegKit neu zugeordnet
+  for (const [ka, a] of A) if (!N.has(ka)) for (const [kn, n] of N) if (!A.has(kn) && ((a.z.nr && a.z.nr === n.z.nr) || (a.z.text && a.z.text === n.z.text)))
+    return nein(`„${n.z.text}“ ist in BelegKit offenbar einer anderen Position zugeordnet worden (${a.z.nr || 'ohne Nummer'})`);
   const fester = optionen && optionen.fester, hinweise = [];
   const zeileVon = (key, a, n) => {
     const z = (n || a).z, pauschal = key === 'hotel' || key === 'neben';
@@ -473,10 +511,21 @@ function standDifferenz(alt, neu, optionen){
       const berNeu = berichteAus(neu).filter(x => !berichteAus(alt).includes(x)).map(berichtName);
       if (berNeu.length) teile.push('neu: ' + berNeu.join(', '));
     }
-    if (dB != null) r.art = dB > 0 ? 'mehr' : dB < 0 ? 'weniger' : (dMenge && dMenge < 0 ? 'weniger' : dMenge > 0 ? 'mehr' : 'gleich');
+    if (dB != null){
+      r.art = dB > 0 ? 'mehr' : dB < 0 ? 'weniger' : 'gleich';
+      // Review K5: mehr Übernachtungen/Seiten/Fotos, aber kein höherer Betrag – nichts zu kopieren, aber sagen
+      if (dB === 0 && dMenge) hinweise.push({ art: 'gelb', text: `${z.text}: ${teile.filter(x => !/^neu:/.test(x)).join(', ') || 'geändert'}, aber der Betrag ist gleich geblieben – nicht kopiert. Bitte in BelegKit prüfen (Beleg oder Satz fehlt?).` });
+      // Review S3: Betrag anders, Seiten und Fotos gleich – die Sätze in BelegKit wurden geändert, der Unterschied wäre eine Neubewertung
+      if (dB !== 0 && dMenge === 0) hinweise.push({ art: 'gelb', text: `${z.text}: Betrag ${dB > 0 ? 'höher' : 'niedriger'} als in der Rechnung (${euro(bA)} → ${euro(bN)}), obwohl ${key === 'hotel' ? 'die Übernachtungen' : 'Seiten und Fotos'} gleich sind – wurde in BelegKit ein Satz geändert? Bitte mit dem Sachverständigen klären.` });
+    }
     else if (dMenge != null) r.art = dMenge > 0 ? 'mehr' : dMenge < 0 ? 'weniger' : 'gleich';
     else r.art = !a && n ? 'mehr' : a && !n ? 'weniger' : 'unklar';
     if (r.art === 'unklar') return `bei „${z.text}“ lässt sich nicht sicher sagen, was neu ist (kein Betrag, keine Anzahl in den Angaben)`;
+    if (key === 'neben' && a && n && dB != null && dMenge !== 0 && fester && fester.seite != null && fester.foto != null && fester.betrag != null && alt.seiten != null && alt.fotos != null && neu.seiten != null && neu.fotos != null){
+      const soll = (sx, fx) => cent(sx * fester.seite) + cent(fx * fester.foto) + cent(fester.betrag);
+      if (soll(neu.seiten, neu.fotos) === cent(bN) && soll(alt.seiten, alt.fotos) !== cent(bA))
+        hinweise.push({ art: 'gelb', text: `${z.text}: Die Sätze für Seiten/Fotos in BelegKit haben sich seit der Rechnung geändert – im Betrag steckt auch eine Neubewertung schon abgerechneter Seiten und Fotos. Bitte mit dem Sachverständigen klären.` });
+    }
     r.menge = 1; r.betragOhne = dB != null ? Math.abs(dB) / 100 : null; r.betrag = r.betragOhne;
     r.erklaerung = teile.join(', ');
     if (dB == null && n && r.art === 'mehr') hinweise.push({ art: 'grau', text: `${z.text}: in den Angaben steht kein Betrag – bitte den Betrag in MOS'aik von Hand ermitteln.` });
@@ -488,8 +537,9 @@ function standDifferenz(alt, neu, optionen){
   const alle = [...zeilen.values()].map(x => x.r), mehr = alle.filter(r => r.art === 'mehr'), weniger = alle.filter(r => r.art === 'weniger');
   // V7: 3.002 bekommt den festen Anteil noch einmal – nur wenn die neuen Angaben 3.002 haben und es überhaupt etwas Neues gibt
   const nb = zeilen.get('neben');
-  if (nb && N.has('neben') && nb.r.art !== 'weniger' && (mehr.length > (nb.r.art === 'mehr' ? 1 : 0) || nb.r.art === 'mehr')){
-    if (fester && fester.fehler) hinweise.push({ art: 'gelb', text: `Ob bei ${nb.r.nr || '3.002'} der feste Anteil (Versand/Porto) noch einmal dazukommt, ließ sich nicht lesen (BelegKit-Einstellungen: ${fester.fehler}) – Betrag unten ohne festen Anteil, bitte in BelegKit nachsehen.` });
+  // Review M3: hatte die Grundlage noch kein 3.002, steckt der feste Anteil schon im neuen Betrag – nicht noch einmal
+  if (nb && N.has('neben') && A.has('neben') && nb.r.art !== 'weniger' && (mehr.length > (nb.r.art === 'mehr' ? 1 : 0) || nb.r.art === 'mehr')){
+    if (fester && fester.fehler) hinweise.push({ art: 'gelb', text: `Ob bei ${nb.r.nr || '3.002'} der feste Anteil (Versand/Porto) noch einmal dazukommt, ließ sich nicht lesen (BelegKit-Einstellungen: ${fester.fehler}) – BüroKit rechnet ihn nicht ein, bitte in BelegKit nachsehen.` });
     else if (fester && fester.betrag > 0){
       const r = nb.r;
       if (r.art === 'gleich'){ r.art = 'mehr'; r.menge = 1; r.betragOhne = r.betragOhne == null ? null : 0; mehr.push(r); }
@@ -515,10 +565,14 @@ function standDifferenz(alt, neu, optionen){
   if (t1 && t1.zeilen.some(r => r.art === 'mehr')){
     const alleT = Array.isArray(neu.ortstermine) ? terminText(neu.ortstermine) : '';
     if (neueTermine && neueTermine.length && alleT && t1.text.includes(' ' + alleT)) t1.textNeu = t1.text.replace(' ' + alleT, ' ' + terminText(neueTermine));
-    else if (neueTermine && !neueTermine.length) hinweise.push({ art: 'gelb', text: 'Stunden ohne neuen Ortstermin – Nachtrag? Titel 1 nennt darum die Ortstermine wie in den Angaben; bitte in MOS\'aik prüfen.' });
+    else if (neueTermine && !neueTermine.length) hinweise.push({ art: 'gelb', text: `${t1.zeilen.some(r => r.art === 'mehr' && (r.key === 'sv1' || r.key === 'pn1')) ? 'Stunden' : 'Fahrt, Spesen oder Übernachtung'} ohne neuen Ortstermin – Nachtrag? Titel 1 nennt darum die Ortstermine wie in den Angaben; bitte in MOS'aik prüfen.` });
     else if (!neueTermine) hinweise.push({ art: 'grau', text: 'Welche Ortstermine neu sind, steht in diesen Angaben nicht – Titel 1 wie in den Angaben.' });
     else hinweise.push({ art: 'gelb', text: `Neuer Ortstermin ${terminText(neueTermine)} – Titel 1 nennt alle Ortstermine wie in den Angaben; bitte in MOS'aik auf den neuen kürzen.` });
   }
+  for (const h of hoeher){ const r = zeilen.get(h.key);
+    hinweise.push({ art: 'gelb', text: `„${h.text}“: in einer früheren Rechnung schon ${h.key === 'hotel' || h.key === 'neben' ? euro(h.max) : fmt(h.max)} (in der letzten ${h.key === 'hotel' || h.key === 'neben' ? euro(h.alt) : fmt(h.alt)}; das Weniger wurde nie kopiert) – BüroKit zieht ${h.key === 'hotel' || h.key === 'neben' ? euro(h.max) : fmt(h.max)} ab${r && r.art === 'mehr' ? '' : ' und kopiert darum nichts dazu'}. Gab es dafür eine Gutschrift, bitte „Alles“ prüfen.` }); }
+  // Review S6: Angaben der Rechnung aus BelegKit vor 1.17.0 zählten stornierte Proben noch mit
+  if (standRechnetStornoMit(letzte.programm)) hinweise.push({ art: 'gelb', text: `Die Angaben der Rechnung stammen aus ${letzte.programm || 'einer älteren BelegKit-Fassung'}, die stornierte Proben noch mitzählte – „weniger“ bei Proben kann daher kommen, und welche Proben seit der Rechnung storniert wurden, ist nicht sicher.` });
   return { ok: true, grund: '', titel: titel.sort((x, y) => Number(x.nr) - Number(y.nr)), mehr, weniger, nichts: !mehr.length, neueTermine, storniert,
     berichteNeu: berichteAus(neu).filter(x => !berichteAus(alt).includes(x)).map(berichtName), hinweise };
 }

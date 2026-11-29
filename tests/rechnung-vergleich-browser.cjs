@@ -11,6 +11,8 @@
 //  H. Angaben der früheren Rechnung nicht mehr lesbar → keine Umschaltung, gelbe Zeile
 //  I. (Review) zwischen ① und ③ wird bei einer anderen Mitteilung eine Rechnung vermerkt → Rückfrage vor dem Speichern
 //  J. neuere Angaben unlesbar → kein Vergleich (nicht „nichts dazugekommen“)
+//  K. (Review M1) entfernte, schon abgerechnete Übergabe → kein Vergleich; L. (Review M2) neuere Übergabe ohne diese abgerechnet → kein Vergleich
+//  M. (Review M4) drei Rechnungen: in der 2. weniger (nicht kopiert), jetzt wieder mehr → nichts doppelt
 // node tests/rechnung-vergleich-browser.cjs [chromium]   (braucht die Git-Historie bis 1.12.0, in CI fetch-depth 0)
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -98,7 +100,7 @@ let browser, server, altRoot = '';
   const text = async l => (await l.innerText()).replace(/\s+/g, ' ').trim();
 
   const A = '26.0990 Vergleich Ka', Bp = '26.0991 Weniger Ka', C = '26.0992 Nichts Ka', C2 = '26.0993 Gleich Ka', D = '26.0994 Ohne Ka', E1 = '26.0995 Einmal Ka', E2 = '26.0996 Offen Ka',
-    F = '26.0997 Kopiert Ka', F2 = '26.0998 Nein Ka', G = '26.0999 Traeger Ka', H = '26.0989 Weg Ka', I = '26.0988 Dazwischen Ka', J = '26.0987 Kaputt Ka';
+    F = '26.0997 Kopiert Ka', F2 = '26.0998 Nein Ka', G = '26.0999 Traeger Ka', H = '26.0989 Weg Ka', I = '26.0988 Dazwischen Ka', J = '26.0987 Kaputt Ka', Kp = '26.0986 Entfernt Ka', L = '26.0985 Spaeter Ka', M = '26.0984 Drei Ka';
   await anlegen(A, { n: 2, staende: staende(A, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(A, '') }] });
   await anlegen(Bp, { n: 2, staende: staende(Bp, ['_3', '_4']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(Bp, '_3') }] });
   await anlegen(C, { n: 2, staende: staende(C, ['_2', '_3']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(C, '_2') }] });
@@ -112,6 +114,13 @@ let browser, server, altRoot = '';
   await handVermerk(G, { aufgabe: g2, schritt: 'rechnung', wert: false, spaeter: true });
   await anlegen(H, { n: 2, staende: staende(H, ['_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(H, '') }] });
   const [, i2] = await anlegen(I, { n: 3, staende: staende(I, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(I, '') }] });
+  const [, k2] = await anlegen(Kp, { n: 3, staende: staende(Kp, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(Kp, '') }, { i: 1, stand: 'Abrechnung/' + nrDatei(Kp, '_2') }] });
+  await page.evaluate(async ([name, id]) => { const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
+    await window.BueroAufgaben.vermerken(p, { aufgabe: id, schritt: 'geloescht', von: 'Nad' }); }, [Kp, k2]);
+  const [l1] = await anlegen(L, { n: 2, staende: staende(L, ['', '_2']), rechnung: [{ i: 1, stand: 'Abrechnung/' + nrDatei(L, '_2') }] });
+  await handVermerk(L, { aufgabe: l1, schritt: 'rechnung', wert: false, spaeter: true });
+  const fuenf = JSON.parse(staende(M, ['_4'])[nrDatei(M, '_4')]); fuenf.titel[1].zeilen.find(z => z.key === 'lab-chlorid-wisch').menge = 6; fuenf.erstellt = new Date().toISOString();
+  await anlegen(M, { n: 3, staende: { ...staende(M, ['_3', '_4']), [nrDatei(M, '_5')]: JSON.stringify(fuenf) }, rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(M, '_3') }, { i: 1, stand: 'Abrechnung/' + nrDatei(M, '_4') }] });
   await anlegen(J, { n: 2, staende: { ...staende(J, ['']), [nrDatei(J, '_2')]: '{kaputt' }, rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(J, '') }] });
 
   await page.locator('#btnArchiv2').click();
@@ -181,7 +190,7 @@ let browser, server, altRoot = '';
   await kB.locator('[data-weniger]').waitFor();
   assert.match(await text(kB.locator('[data-weniger]')), /^Weniger als in der Rechnung vom \d\d\.\d\d\.\d{4} \(1\. Mitteilung\) – nicht kopiert: Chloridanalyse\(n\) \(Wischproben\): jetzt 4, abgerechnet 6\. Bitte mit Dr\. Sebastian Test klären \(Gutschrift\?\)\. Rückfrage …$/);
   assert.match(await kB.locator('[data-weniger] [data-akt="frage"]').getAttribute('data-vorgabe'), /^Zur 2\. Mitteilung: Seit der Rechnung vom \d\d\.\d\d\.\d{4} \(1\. Mitteilung\) ist in BelegKit weniger geworden – Chloridanalyse\(n\) \(Wischproben\): jetzt 4, abgerechnet 6\. Gutschrift oder Fehler\?/);
-  assert.ok((await kB.locator('[data-vergleich-hinweis]').allInnerTexts()).some(t => /^Stunden ohne neuen Ortstermin – Nachtrag\?/.test(t)), 'V8');
+  assert.ok((await kB.locator('[data-vergleich-hinweis]').allInnerTexts()).some(t => /^Fahrt, Spesen oder Übernachtung ohne neuen Ortstermin – Nachtrag\?/.test(t)), 'V8 (nur km neu)');
   const kopieB = await kopiere(kB);
   assert.doesNotMatch(kopieB, /Chlorid|2\.008/); assert.match(kopieB, /\r\n1\.004\tFahrkosten\t0,1\tkm\r\n/); assert.match(kopieB, /\r\n3\.003\tProbenehmer\t0,7\tStd\.\r\n/);
   assert.ok(kopieB.split('\r\n').filter(z => /^\d/.test(z)).every(z => !/^-|\t-/.test(z.split('\t')[2]) && Number(z.split('\t')[2].replace(',', '.')) > 0), 'nie eine negative Menge');
@@ -291,6 +300,20 @@ let browser, server, altRoot = '';
   assert.equal(await kJ.locator('[data-umschalt]').count(), 0);
   assert.match(await text(kJ.locator('[data-kein-vergleich]')), /^Neuere Angaben aus BelegKit sind nicht lesbar/);
   ok('J: neuere Angaben unlesbar → kein Vergleich');
+
+  // ---------- K / L / M ----------
+  for (const [name, n, re] of [[Kp, 3, /^Die 2\. Mitteilung ist entfernt, war aber schon abgerechnet/], [L, 1, /^Die neuere 2\. Mitteilung ist schon abgerechnet – ob die 1\. Mitteilung darin enthalten ist, weiß BüroKit nicht/]]){
+    const k = karte(n === 1 ? '#liste' : 'section.rechnung', `${n}._Mitteilung_${name.slice(0, 7)}`);
+    if (n === 1){ await page.locator('#g-spaeter > summary').click().catch(() => {}); }
+    await aufklappen(k);
+    assert.equal(await k.locator('[data-umschalt]').count(), 0, name);
+    assert.match(await text(k.locator('[data-kein-vergleich]')), re);
+  }
+  const kM = karte('section.rechnung', '3._Mitteilung_26.0984');
+  await aufklappen(kM);
+  assert.match(await text(kM.locator('[data-nichts]')), /ist nichts dazugekommen/, 'Chlorid wieder 6 – war schon in der 1. Rechnung');
+  assert.ok((await kM.locator('[data-vergleich-hinweis]').allInnerTexts()).some(t => /in einer früheren Rechnung schon 6 \(in der letzten 4/.test(t)));
+  ok('K/L/M (Review): entfernte abgerechnete Übergabe, neuere ohne diese abgerechnet → kein Vergleich; „weniger“ später wieder mehr → nichts doppelt');
 
   assert.doesNotMatch(await page.locator('#hinweise').innerText(), /nicht gelesen werden/);
   assert.deepEqual(errors, []);

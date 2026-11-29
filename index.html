@@ -635,6 +635,12 @@ function vergleichVon(a, e){
   const traeger = b => (b.rechnung.mit && S.aufgaben.find(x => x.id === b.rechnung.mit)) || b;
   if (mitR.some(b => b.rechnung.mit === a.id)) return nein('Eine frühere Mitteilung ist mit der Rechnung dieser Mitteilung abgehakt, diese selbst aber nicht – bitte in MOS\'aik nachsehen, was schon berechnet ist.');
   if (g.some(x => x.alt)) return nein('Für eine frühere Übergabe ist in BüroKit keine Rechnung vermerkt – BüroKit kann darum nicht vergleichen.');
+  // Review M1: eine entfernte Übergabe mit vermerkter Rechnung – was sie abgerechnet hat, gehört zur Grundlage, zählt aber nicht mehr mit
+  const weg = S.aufgaben.filter(b => b.id !== a.id && b.projekt.name === a.projekt.name && b.art === 'gutachten' && b.geloescht && b.rechnungNoetig && b.rechnung).sort(nachErstellt);
+  if (weg.length) return nein(`Die ${esc(aufzaehlen(weg.map(kurzName)))} ist entfernt, war aber schon abgerechnet – BüroKit kann darum nicht sicher vergleichen. Bitte in MOS'aik nachsehen, was schon berechnet ist.`);
+  // Review M2: eine neuere Übergabe ist ohne diese abgerechnet (z. B. „Nein, nur diese Mitteilung“) – ob diese darin steckt, weiß BüroKit nicht
+  const neuer = mitR.filter(b => nachErstellt(b, a) > 0 && b.rechnung.mit !== a.id).sort(nachErstellt);
+  if (neuer.length) return nein(`Die neuere ${esc(aufzaehlen(neuer.map(kurzName)))} ist schon abgerechnet – ob die ${esc(kurzName(a))} darin enthalten ist, weiß BüroKit nicht. Bitte in MOS'aik nachsehen.`);
   const ohne = mitR.filter(b => !b.rechnung.stand).sort(nachErstellt);
   if (ohne.length) return nein(`Bei der Rechnung der ${esc(aufzaehlen(ohne.map(b => kurzName(traeger(b)))))} sind keine Angaben aus BelegKit vermerkt – BüroKit kann nicht vergleichen. Bitte in MOS'aik nachsehen.`);
   let basisDatei = '';
@@ -647,16 +653,29 @@ function vergleichVon(a, e){
   const zeit = rechnungen.map(b => b.rechnung.zeit).sort().pop();
   if (e.r.fehler && e.r.fehler.length) return nein('Neuere Angaben aus BelegKit sind nicht lesbar (siehe oben) – BüroKit vergleicht darum nicht.');
   const x = e.basis && e.basis.get(basisDatei);
-  if (!x){   // Haken neu dazugekommen: einmal nachlesen (nicht in jeder Zeichnung)
-    if (S.archiv && !e.laeuft && !(e.basisVersuch && Date.now() - e.basisVersuch < 5000)){ e.basisVersuch = Date.now(); setTimeout(() => abrLesen(a.projekt.name, true), 0); }
-    return nein('Die Angaben der früheren Rechnung werden gelesen …');
-  }
+  if (basisNachlesen(a.projekt.name, e)) return { ok: false, lesen: true, grund: 'Die Angaben der früheren Rechnung werden gelesen …' };
   if (x.fehler) return nein(`Die Angaben, nach denen die ${esc(aufzaehlen(wer))} abgerechnet wurde, sind nicht mehr lesbar (${esc(x.fehler)}) – bitte in MOS'aik nachsehen.`);
+  // Review M4: auch die Angaben aller anderen früheren Rechnungen – was dort mehr war, gilt als abgerechnet
+  const frueher = [];
+  for (const b of mitR) if (b.rechnung.stand !== basisDatei){
+    const y = e.basis.get(b.rechnung.stand);
+    if (!y.stand) return nein(`Die Angaben, nach denen die ${esc(kurzName(traeger(b)))} abgerechnet wurde, sind nicht mehr lesbar (${esc(y.fehler)}) – bitte in MOS'aik nachsehen.`);
+    if (!frueher.includes(y.stand)) frueher.push(y.stand);
+  }
+  // Review K6: die Angaben müssen älter sein als die Rechnung (5 Minuten Spielraum für die Uhren zweier PCs) – sonst trägt der Name inzwischen andere Angaben
+  const frueh = rechnungen.map(b => Date.parse(b.rechnung.zeit)).filter(Number.isFinite).sort((p, q) => p - q)[0], erst = Date.parse(x.stand.erstellt);
+  if (Number.isFinite(frueh) && Number.isFinite(erst) && erst > frueh + 5 * 60000) return nein(`Die Angaben „${esc(basisDatei.split('/').pop())}“ sind jünger als die Rechnung der ${esc(aufzaehlen(wer))} – BüroKit kann darum nicht sicher vergleichen. Bitte in MOS'aik nachsehen.`);
   const reihe = R.standVergleich(e.r.datei, basisDatei);
   if (reihe == null || reihe < 0) return nein(`Die neuesten lesbaren Angaben (vom ${esc(deZeit(e.r.stand.erstellt))}) sind älter als die, nach denen die ${esc(aufzaehlen(wer))} abgerechnet wurde – bitte in BelegKit prüfen.`);
-  const diff = R.standDifferenz(x.stand, e.r.stand, { fester: e.fester });
+  const diff = R.standDifferenz(x.stand, e.r.stand, { fester: e.fester, frueher });
   if (!diff.ok) return nein(`BüroKit kann die Angaben nicht sicher mit der Rechnung der ${esc(aufzaehlen(wer))} vergleichen: ${esc(diff.grund)}.`);
   return { ok: true, diff, basis: { datei: basisDatei, stand: x.stand }, wer, zeit, gleicheDatei: reihe === 0, rechnungen: rechnungenKennung(a) };
+}
+/** Fehlen Angaben eines (neu dazugekommenen) Rechnungs-Hakens im Zwischenspeicher, einmal nachlesen (nicht in jeder Zeichnung). true = fehlen noch */
+function basisNachlesen(projekt, e){
+  const fehlt = hakenStaende(projekt).filter(d => !(e.basis && e.basis.get(d)));
+  if (fehlt.length && S.archiv && !e.laeuft && !(e.basisVersuch && Date.now() - e.basisVersuch < 5000)){ e.basisVersuch = Date.now(); setTimeout(() => abrLesen(projekt, true), 0); }
+  return fehlt.length > 0;
 }
 /** Welche anderen Übergaben dieses Projekts gerade als abgerechnet vermerkt sind (Kennung, Zeit, Angaben) – zum Vergleich beim „③“ */
 const rechnungenKennung = a => geschwister(a).filter(b => b.rechnungNoetig && b.rechnung).map(b => `${b.id}@${b.rechnung.zeit}@${b.rechnung.stand || ''}`).sort().join('|');
@@ -677,7 +696,7 @@ function vergleichHtml(a, e, vg, p){
   let h = '';
   if (d.nichts) h += `<div class="ampel ok" data-nichts>${vg.gleicheDatei ? `Seit der ${esc(rechnungVom(vg))} hat BelegKit keine neuen Angaben gespeichert.` : `Seit der ${esc(rechnungVom(vg))} ist nichts dazugekommen.`} Nichts zu kopieren.</div>`;
   else h += `<table class="abr" data-nur-neu><thead><tr><th>Position</th><th>Text</th><th class="r">Neu</th><th>Einheit</th>${preise ? '<th class="r">Gesamt (Vorschau)</th>' : ''}</tr></thead>${tab}</table>`;
-  if (d.storniert.length) h += `<div class="meta" data-storno-neu>Seit der Rechnung in LabelKit storniert: ${esc(d.storniert.join(', '))} – war ${d.storniert.length === 1 ? 'sie' : 'eine davon'} in der Rechnung enthalten, ist das oben schon abgezogen.</div>`;
+  if (d.storniert.length) h += `<div class="meta" data-storno-neu>Seit der Rechnung in LabelKit storniert: ${esc(d.storniert.join(', '))} – das ist in den Mengen schon berücksichtigt (darum ggf. weniger neue Proben als im Prüfbericht${d.weniger.length ? ' oder eine rote Zeile „weniger“' : ''}).</div>`;
   for (const x of d.hinweise) h += x.art === 'gelb' ? `<div class="zeile-gelb" data-vergleich-hinweis>${esc(x.text)}</div>` : `<div class="meta" data-vergleich-hinweis>${esc(x.text)}</div>`;
   if (d.weniger.length){
     const liste = d.weniger.map(wenigerText).join('; ');
@@ -892,6 +911,7 @@ function abrechnungHtml(a){
   const p = a.projekt.name, e = S.abr.get(p);
   if (!e || (!e.r && !e.fehler)){ if (S.archiv) setTimeout(() => abrLesen(p), 0); return `<div class="block" data-abr="${esc(p)}" data-aufgabe="${esc(a.id)}"><div class="meta">Rechnungsangaben werden gelesen …</div></div>`; }
   const mitA = a.rechnung && a.rechnung.mit ? S.aufgaben.find(x => x.id === a.rechnung.mit) : null;
+  if (!e.fehler && e.r) basisNachlesen(p, e);   // auch für die Uhrzeit in der Zeile „frühere Rechnung“ (V12)
   const vg = !e.fehler ? vergleichVon(a, e) : null, nurNeu = !!(vg && vg.ok) && vergleichModus(a) === 'neu';
   const fertig = (a.rechnung ? `<div class="ampel ok">✓ Rechnung geschrieben – ${esc(nameVon(a.rechnung.von))}, ${esc(deZeit(a.rechnung.zeit))}${a.rechnung.mit ? ` (mit der ${esc(mitA ? kurzName(mitA) : 'Rechnung einer anderen Übergabe')})` : ''} <button type="button" class="link" ${da(a, ' data-s="rechnung" data-wert="0"')}${dis()}>rückgängig</button></div>` : '') + rechnungVorn(a, vg)
     + (vg && vg.ok ? `<div class="umschalt" role="group" aria-label="Welche Positionen?" data-umschalt><button type="button" data-vergleich="neu" data-aufgabe="${esc(a.id)}" data-abr-p="${esc(p)}" aria-pressed="${nurNeu}" title="Nur was seit der ${esc(rechnungVom(vg))} dazugekommen ist">Nur das Neue seit dieser Rechnung</button><button type="button" data-vergleich="alles" data-aufgabe="${esc(a.id)}" data-abr-p="${esc(p)}" aria-pressed="${!nurNeu}" title="Alle Positionen des Projekts, wie in BelegKit">Alles</button></div>` : '');
@@ -916,7 +936,7 @@ function abrechnungHtml(a){
       ${preise && s.netto != null ? `<tfoot><tr><td></td><td>Netto (Vorschau)</td><td></td><td></td><td class="r">${esc(R.euro(s.netto))}</td></tr></tfoot>` : ''}</table>`}
     <div class="aktionen" style="margin-top:10px">${nurNeu
       ? `<button type="button" class="primary" data-abr-kopie="${esc(p)}" data-aufgabe="${esc(a.id)}" data-modus="neu" title="Nur was seit der ${esc(rechnungVom(vg))} dazugekommen ist – Position, Text, Menge, Einheit. Setzt „Ich kümmere mich“, damit niemand die Rechnung doppelt schreibt."${vg.diff.nichts ? ' disabled' : ''}>① Neue Positionen kopieren</button>`
-      : `<button type="button" class="primary" data-abr-kopie="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Position, Text, Menge, Einheit – zum Einfügen ins Rechnungsprogramm oder in Excel. Setzt „Ich kümmere mich“, damit niemand die Rechnung doppelt schreibt.">① Positionen kopieren</button>`}<button type="button" data-abr-kopf="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Empfänger, Ihr Zeichen (Schaden-Nr.), Unser Zeichen, Objekt – für den Kopf der Rechnung">Rechnungskopf kopieren</button>${haken}
+      : `<button type="button" class="primary" data-abr-kopie="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Position, Text, Menge, Einheit – zum Einfügen ins Rechnungsprogramm oder in Excel. Setzt „Ich kümmere mich“, damit niemand die Rechnung doppelt schreibt."${vg && vg.lesen ? ' disabled' : ''}>① Positionen kopieren</button>`}<button type="button" data-abr-kopf="${esc(p)}" data-aufgabe="${esc(a.id)}" title="Empfänger, Ihr Zeichen (Schaden-Nr.), Unser Zeichen, Objekt – für den Kopf der Rechnung">Rechnungskopf kopieren</button>${haken}
       ${v.aktuell ? '' : frage('Seit dem Abrechnungsstand hat sich etwas geändert – bitte in BelegKit prüfen und neu „Stand speichern“.')}
       <span class="meta" title="${esc(r.datei)}">CSV für Excel im Projektordner „Abrechnung“</span></div>${spaeterKnopf(a)}${jePersonHtml(p, e.jp, e.personOffen)}</div>`;
 }
@@ -1024,7 +1044,7 @@ function angabenFragen(k, r){
     $('angabenJa').textContent = `Ja, nach den Angaben vom ${damals}`;
     $('angabenJa').onclick = () => fertig('ja'); $('angabenNein').onclick = () => fertig('nein');
     $('dlgAngaben').oncancel = () => res('');
-    $('dlgAngaben').showModal(); $('angabenJa').focus();
+    $('dlgAngaben').showModal(); $('angabenNein').focus();   // Review K4: Enter speichert nicht still die ältere Datei
   });
 }
 /** Beim Abhaken: die früheren, die mit dieser Rechnung kommen. Ist die Aufgabe selbst „später“ (z. B. nach der Erinnerung),

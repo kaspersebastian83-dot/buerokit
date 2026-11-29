@@ -250,7 +250,9 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       assert.match(t, /\r\n3\.003\tProbenehmer\t0,7\tStd\.\r\n/); assert.match(t, /\r\n1\.004\tFahrkosten\t0,1\tkm\r\n/);
       assert.ok(t.split('\r\n').filter(z => /^\d/.test(z)).every(z => Number(z.split('\t')[2].replace(',', '.')) > 0), 'nie eine negative Menge');
       assert.match(t, /am 14\.08\. und 02\.10\.2026 – Zeitaufwand/, 'ohne neuen Termin: Titel 1 wie in den Angaben');
-      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /^Stunden ohne neuen Ortstermin – Nachtrag\?/.test(x.text)));
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /^Fahrt, Spesen oder Übernachtung ohne neuen Ortstermin – Nachtrag\?/.test(x.text)), 'Review K1: nur km neu');
+      const mitStd = roh('_4'); mitStd.titel[0].zeilen[0].menge = 10.5;
+      assert.ok(R.standDifferenz(g3, R.standPruefen(mitStd, PV), F15).hinweise.some(x => /^Stunden ohne neuen Ortstermin – Nachtrag\?/.test(x.text)), 'V8 mit Stunden');
       assert.deepEqual(d.storniert, ['P11 Chlorid', 'P12 Chlorid']);
       assert.deepEqual([zeile(d, 'neben').art, zeile(d, 'neben').betragOhne, zeile(d, 'neben').fester, zeile(d, 'neben').betrag], ['mehr', 0, 15, 15], 'V7: jede Teilrechnung trägt den festen Anteil noch einmal');
     });
@@ -290,7 +292,7 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       const d = R.standDifferenz(g1, R.standPruefen(neu, PV), { fester: { fehler: '„_AufwandKit-Einstellungen.json“ nicht gefunden' } }), h = zeile(d, 'hotel');
       assert.deepEqual([h.art, h.weg, h.betragOhne], ['weniger', true, 89]); assert.ok(d.weniger.includes(h)); assert.ok(!/1\.002/.test(R.tsvDifferenz(d)));
       assert.deepEqual([zeile(d, 'neben').betrag, zeile(d, 'neben').fester], [35.5, 0]);
-      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /feste Anteil.*ließ sich nicht lesen.*nicht gefunden.*ohne festen Anteil/.test(x.text)));
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /feste Anteil.*ließ sich nicht lesen.*nicht gefunden.*rechnet ihn nicht ein/.test(x.text)));
       assert.ok(R.standDifferenz(g1, g2).hinweise.every(x => !/feste Anteil/.test(x.text)), 'ohne Angabe zum festen Anteil: kein Zuschlag');
     });
 
@@ -321,10 +323,58 @@ let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' +
       assert.match((await R.festerAnteil(a)).fehler, /nicht gefunden/); assert.match((await R.festerAnteil(null)).fehler, /Archivordner/);
       await fs.writeFile(e, '{kaputt'); assert.match((await R.festerAnteil(a)).fehler, /nicht lesbar/);
       for (const [v, soll] of [[undefined, 0], ['', 0], ['15,00', 15], ['15.5', 15.5], [12, 12]]){
-        await fs.writeFile(e, JSON.stringify({ format: 'aufwandkit-einstellungen', version: 1, saetze: { seite: '2,50', pauschale: v } })); assert.deepEqual(await R.festerAnteil(a), { betrag: soll }, String(v));
+        await fs.writeFile(e, JSON.stringify({ format: 'aufwandkit-einstellungen', version: 1, saetze: { seite: '2,50', pauschale: v } })); assert.deepEqual(await R.festerAnteil(a), { betrag: soll, seite: 2.5, foto: null }, String(v));
       }
       for (const v of ['1.250', 'fünfzehn', '-3', { x: 1 }]){ await fs.writeFile(e, JSON.stringify({ format: 'aufwandkit-einstellungen', saetze: { pauschale: v } })); assert.ok((await R.festerAnteil(a)).fehler, String(v)); }
       await fs.writeFile(e, JSON.stringify({ format: 'etwas-anderes' })); assert.match((await R.festerAnteil(a)).fehler, /unbekanntes Format/);
+    });
+
+    // ---- Review (unabhängig, 29.11.2026): M3, M4, S3, S4, S6, K5
+    await ok('Review M3: 3.002 erstmals in der Teilrechnung → fester Anteil steckt schon im Betrag, nicht noch einmal', async () => {
+      const alt = roh(''); alt.titel[2].zeilen = alt.titel[2].zeilen.filter(z => z.key !== 'neben');
+      const nb = zeile(R.standDifferenz(R.standPruefen(alt, PV), g2, F15), 'neben');
+      assert.deepEqual([nb.art, nb.neu, nb.betrag, nb.fester], ['mehr', true, 100.5, 0]);
+    });
+
+    await ok('Review M4: weniger nie kopiert → zählt weiter als abgerechnet (Höchstwert früherer Rechnungen), keine doppelte Rechnung', async () => {
+      const fuenf = roh('_4'); fuenf.titel[1].zeilen.find(z => z.key === 'lab-chlorid-wisch').menge = 6;
+      const g5 = R.standPruefen(fuenf, PV);
+      const ohne = R.standDifferenz(g4, g5, F15); assert.equal(zeile(ohne, 'lab-chlorid-wisch').art, 'mehr', 'ohne frühere Rechnungen: +2 (das war der Fehler)');
+      const d = R.standDifferenz(g4, g5, { ...F15, frueher: [g3] }), cl = zeile(d, 'lab-chlorid-wisch');
+      assert.deepEqual([cl.art, cl.jetzt, cl.abgerechnet], ['gleich', 6, 6]); assert.equal(d.nichts, true); assert.equal(R.tsvDifferenz(d), null);
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /„Chloridanalyse\(n\) \(Wischproben\)“: in einer früheren Rechnung schon 6 \(in der letzten 4.*kopiert darum nichts dazu/.test(x.text)));
+      const sieben = roh('_4'); sieben.titel[1].zeilen.find(z => z.key === 'lab-chlorid-wisch').menge = 7;
+      const d7 = R.standDifferenz(g4, R.standPruefen(sieben, PV), { ...F15, frueher: [g3] });
+      assert.deepEqual([zeile(d7, 'lab-chlorid-wisch').art, zeile(d7, 'lab-chlorid-wisch').menge], ['mehr', 1]);
+      // drei Rechnungen ohne „weniger“: gleich wie nur gegen die neueste
+      assert.deepEqual(R.tsvDifferenz(R.standDifferenz(g2, g4, { ...F15, frueher: [g1] })), R.tsvDifferenz(R.standDifferenz(g2, g4, F15)));
+      const kaputt = roh(''); kaputt.titel[0].zeilen[0].key = '';
+      assert.match(R.standDifferenz(g2, g4, { frueher: [R.standPruefen(kaputt, PV)] }).grund, /früheren Rechnung.*keinen festen Namen/);
+    });
+
+    await ok('Review S4: Position in BelegKit neu zugeordnet (gleiche Nummer, anderer Name) → kein Vergleich', async () => {
+      const neu = roh('_2'); neu.titel[1].zeilen.find(z => z.key === 'lab-asbest').key = 'lab-m1abc';
+      const neu1 = roh('_2'); const a2 = R.standPruefen(neu1, PV);
+      assert.match(R.standDifferenz(a2, R.standPruefen(neu, PV), F15).grund, /anderen Position zugeordnet/);
+    });
+
+    await ok('Review S3/K5: Betrag geändert bei gleichen Seiten/Fotos bzw. mehr Übernachtungen bei gleichem Betrag → gelbe Zeile', async () => {
+      const neu = roh('_3'); const nb = neu.titel[2].zeilen.find(z => z.key === 'neben'); nb.preis = nb.gesamt = 121.5;
+      let d = R.standDifferenz(g2, R.standPruefen(neu, PV), F15);
+      assert.ok(d.hinweise.some(x => x.art === 'gelb' && /obwohl Seiten und Fotos gleich sind – wurde in BelegKit ein Satz geändert/.test(x.text)));
+      // Satz €/Seite inzwischen 3,00 statt 2,50: 24 Seiten × 3 + 33 Fotos × 1 + 15 fest = 120 € – die alten 65 € passen nicht zu den neuen Sätzen
+      const s2 = roh('_2'); s2.seiten = 24; const n2 = s2.titel[2].zeilen.find(z => z.key === 'neben'); n2.preis = n2.gesamt = 120;
+      d = R.standDifferenz(g1, R.standPruefen(s2, PV), { fester: { betrag: 15, seite: 3, foto: 1 } });
+      assert.ok(d.hinweise.some(x => /Sätze für Seiten\/Fotos in BelegKit haben sich seit der Rechnung geändert/.test(x.text)), JSON.stringify(d.hinweise));
+      const h = roh('_3'); h.titel[0].zeilen.find(z => z.key === 'hotel').zusatz = '3 Übernachtungen';
+      d = R.standDifferenz(g2, R.standPruefen(h, PV), F15);
+      assert.equal(zeile(d, 'hotel').art, 'gleich'); assert.ok(d.hinweise.some(x => /Übernachtungen: 1 Übernachtung mehr, aber der Betrag ist gleich geblieben – nicht kopiert/.test(x.text)));
+    });
+
+    await ok('Review S6: Angaben der Rechnung aus BelegKit vor 1.17.0 → gelbe Zeile', async () => {
+      const alt = roh(''); alt.programm = 'BelegKit 1.16.1';
+      assert.ok(R.standDifferenz(R.standPruefen(alt, PV), g2, F15).hinweise.some(x => /BelegKit 1\.16\.1, die stornierte Proben noch mitzählte/.test(x.text)));
+      assert.ok(!R.standDifferenz(g1, g2, F15).hinweise.some(x => /mitzählte/.test(x.text)));
     });
 
     console.log(`${n} Prüfungen Abrechnung bestanden`);
