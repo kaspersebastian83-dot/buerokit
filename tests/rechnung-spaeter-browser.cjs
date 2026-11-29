@@ -211,6 +211,21 @@ let browser, server, altRoot = '';
   await aufklappen(karte('section.rechnung', '2._Mitteilung_26.0122'));
   assert.match(await karte('section.rechnung', '2._Mitteilung_26.0122').locator('[data-gilt-auch]').innerText(), /gilt auch für: 1\. Mitteilung/);
   ok('H: Rechnung des Trägers zurückgenommen → frühere wieder „später“ (eigener Vermerk), Träger zeigt wieder „gilt auch für“');
+  // H2 (Codex #19): Neulesen nach dem Zurücknehmen scheitert einmal → die frühere kommt trotzdem wieder auf „später“
+  const kC2b = karte('section.rechnung', '2._Mitteilung_26.0122');
+  await kC2b.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor(); await page.locator('#mitJa').click();
+  await karte('#g-erledigt', '1._Mitteilung_26.0122').waitFor({ state: 'attached' }); await fertig();
+  const nH2 = (await vermerke(C)).length;
+  await page.evaluate(() => { const echt = window.projektNeu; let einmal = true; window.projektNeu = async n => { if (einmal){ einmal = false; throw Error('Laufwerk kurz weg'); } return echt(n); }; });
+  const eC2b = karte('#g-erledigt', '2._Mitteilung_26.0122');
+  await aufklappen(eC2b);
+  await eC2b.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  await karte('#g-spaeter', '1._Mitteilung_26.0122').waitFor({ state: 'attached' }); await fertig();
+  const vH2 = await vermerke(C);
+  assert.equal(vH2.length, nH2 + 2, 'trotz gescheitertem Neulesen beide Vermerke'); assert.equal(vH2.at(-1).spaeter, true);
+  assert.match(await page.locator('#hinweise').innerText(), /Gespeichert \(26\.0122 Ja Ka\), aber die Liste ließ sich gerade nicht neu lesen/);
+  ok('H2: Neulesen scheitert nach dem Zurücknehmen → frühere trotzdem wieder „später“, Meldung „gespeichert“');
 
   // ---------- I ----------
   const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');

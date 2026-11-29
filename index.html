@@ -833,12 +833,15 @@ async function vermerk(projekt, v){
   try{
     const dir = await S.archiv.getDirectoryHandle(projekt);
     await B.vermerken(dir, { ...v, von: ich() });
-    await projektNeu(projekt);
-    return true;
   }catch(e){
-    zeichnen(); hinweis('err', `Nicht gespeichert (${esc(projekt)}): ${esc(e.message)} – bitte erneut versuchen.`);
+    S.schreiben--; zeichnen(); hinweis('err', `Nicht gespeichert (${esc(projekt)}): ${esc(e.message)} – bitte erneut versuchen.`);
     return false;
-  }finally{ S.schreiben--; if (!S.schreiben) zeichnen(); }
+  }
+  // 1.12.0 (Codex #19): gespeichert ist gespeichert – scheitert nur das Neulesen, gilt der Haken trotzdem (Folgeschritte laufen weiter)
+  try{ await projektNeu(projekt); }
+  catch(e){ bleibend('', `Gespeichert (${esc(projekt)}), aber die Liste ließ sich gerade nicht neu lesen (${esc(e.message)}) – sie liest sich gleich von selbst neu.`); }
+  finally{ S.schreiben--; if (!S.schreiben) zeichnen(); }
+  return true;
 }
 /** Haken setzen/wegnehmen (Schritt-Leiste, Hauptknopf, Versandt ✓, Rechnung) */
 async function haken(el){
