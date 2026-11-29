@@ -365,6 +365,9 @@ const istPfad = x => /^[^/\\]+[/\\][^/\\]/.test(x) && /\.[A-Za-z0-9]{2,5}$/.test
 
 function hinweis(art, html){ $('hinweise').insertAdjacentHTML('beforeend', `<div class="hinweis ${art}">${html}</div>`); }
 function hinweiseLeeren(){ $('hinweise').innerHTML = ''; }
+/** 1.12.0: Meldung, die das Neuzeichnen (jede Minute) 3 Minuten übersteht – für „Nicht mitgehakt …“ und Ähnliches */
+const BLEIBEND = [];
+function bleibend(art, html){ BLEIBEND.push({ art, html, bis: Date.now() + 180000 }); hinweis(art, html); if (art === 'err') $('hinweise').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 /** Wichtiger Hinweis oben – dorthin scrollen, damit man ihn sieht. */
 function stopp(html){ hinweis('err', html); $('hinweise').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
@@ -516,6 +519,8 @@ const GRUPPEN = [['ueberfaellig', '⚠ Überfällig', 'überfällig', 'rot'], ['
   ['rechnung', 'Rechnung schreiben', 'Rechnung schreiben', 'braun'], ['erledigt', 'Diese Woche erledigt', 'diese Woche erledigt', 'gruen']];
 function zeichnen(){
   hinweiseLeeren();
+  for (let i = BLEIBEND.length - 1; i >= 0; i--) if (BLEIBEND[i].bis < Date.now()) BLEIBEND.splice(i, 1);
+  for (const m of BLEIBEND) hinweis(m.art, m.html);
   kopfZeichnen();
   const alle = S.aufgaben.filter(a => !a.geloescht), sichtbar = alle.filter(passt);
   const g = gruppenBilden(sichtbar), gAlle = gruppenBilden(alle);
@@ -572,7 +577,8 @@ function fruehereHtml(a){
   const g = geschwister(a), mitR = g.filter(b => b.rechnungNoetig && b.rechnung), ids = new Set(mitR.map(b => b.id));
   const zeilen = mitR.filter(b => !(b.rechnung.mit && ids.has(b.rechnung.mit))).sort((x, y) => x.rechnung.zeit.localeCompare(y.rechnung.zeit)).map(b => {
     const auch = mitR.filter(x => x.rechnung.mit === b.id).sort(nachErstellt), mitA = b.rechnung.mit && S.aufgaben.find(x => x.id === b.rechnung.mit);
-    const name = kurzName(b) + (auch.length ? ` (zusammen mit der ${aufzaehlen(auch.map(kurzName))})` : '') + (b.rechnung.mit ? ` (mit der Rechnung ${mitA ? 'der ' + kurzName(mitA) : 'einer anderen Übergabe'})` : '');
+    const name = kurzName(b) + (auch.length ? ` (zusammen mit der ${aufzaehlen(auch.map(kurzName))})` : '')
+      + (b.rechnung.mit === a.id ? ' (mit dieser Rechnung abgehakt – sie gilt also auch dafür)' : b.rechnung.mit ? ` (mit der Rechnung ${mitA ? 'der ' + kurzName(mitA) : 'einer anderen Übergabe'})` : '');
     const st = standTag(b.rechnung.stand);
     return `${esc(name)}, vermerkt am ${esc(tagLang(b.rechnung.zeit))} von ${esc(nameVon(b.rechnung.von) || b.rechnung.von)}, ${st ? 'nach den Angaben vom ' + esc(st) : 'ohne Angaben aus BelegKit'}`;
   });
@@ -586,7 +592,7 @@ function rechnungVorn(a){
   let h = '';
   if (a.rechnungSpaeter && !a.rechnung){
     const t = traegerVon(a);
-    h += `<div class="ampel spaeter" data-spaeter-stand>⏳ Rechnung später – vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))} von ${esc(nameVon(a.rechnungSpaeter.von) || a.rechnungSpaeter.von)}: kommt mit ${t ? 'der ' + esc(kurzName(t)) : 'der nächsten Mitteilung dieses Projekts'}. <button type="button" class="link" ${da(a, ' data-akt="jetzt"')}${dis()}>Doch jetzt abrechnen</button></div>`;
+    h += `<div class="ampel spaeter" data-spaeter-stand>⏳ Rechnung später – vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))} von ${esc(nameVon(a.rechnungSpaeter.von) || a.rechnungSpaeter.von)}: kommt mit ${t ? 'der ' + esc(kurzName(t).replace(/\.$/, '')) : 'der nächsten Mitteilung dieses Projekts'}. <button type="button" class="link" ${da(a, ' data-akt="jetzt"')}${dis()}>Doch jetzt abrechnen</button></div>`;
   }
   const mit = mitgetragen(a);
   if (mit.length) h += `<div class="ampel info" data-gilt-auch>Diese Rechnung gilt auch für: ${mit.map(s => `${esc(kurzName(s))} (später vorgemerkt am ${esc(tm(s.rechnungSpaeter.zeit))} von ${esc(nameVon(s.rechnungSpaeter.von) || s.rechnungSpaeter.von)})`).join(', ')}.</div>`;
@@ -603,6 +609,8 @@ function spaeterZeile(a){
   if (erinnern(a)) return `<div class="zeile-gelb" data-erinnerung>Später vorgemerkt am ${esc(tagLang(a.rechnungSpaeter.zeit))}, seit ${SPAETER_WOCHEN} Wochen keine weitere Mitteilung – jetzt abrechnen oder wieder später?<br>
     <button type="button" class="primary" data-mehr="${esc(a.id)}">Jetzt abrechnen →</button><button type="button" ${da(a, ' data-akt="wiederSpaeter"')}${dis()}>Wieder später</button></div>`;
   const t = traegerVon(a);
+  const ohne = !t && geschwister(a).filter(b => b.rechnungNoetig && b.rechnung && !b.rechnung.mit && nachErstellt(b, a) > 0 && b.rechnung.zeit > a.rechnungSpaeter.zeit).sort((x, y) => x.rechnung.zeit.localeCompare(y.rechnung.zeit)).pop();
+  if (ohne) return `<div class="meta" data-spaeter-zeile>kommt mit der nächsten Mitteilung – vorgemerkt von ${wer} · die ${esc(kurzName(ohne))} ist am ${esc(tm(ohne.rechnung.zeit))} ohne diese abgerechnet. War sie doch dabei, hier „③ Rechnung geschrieben ✓“.</div>`;
   return `<div class="meta" data-spaeter-zeile>${t ? `wartet auf die Rechnung der ${esc(kurzName(t))} (beim Büro seit ${esc(tm(t.erstellt))})` : 'kommt mit der nächsten Mitteilung'} – vorgemerkt von ${wer}</div>`;
 }
 
@@ -836,7 +844,9 @@ async function vermerk(projekt, v){
 async function haken(el){
   const p = el.dataset.p, aId = el.dataset.a, schritt = el.dataset.s, an = el.dataset.wert !== '0';
   const NAMEN = { gegenlesen: 'Gegenlesen', pdf: 'PDF', versand: 'Versandt', rechnung: 'Rechnung geschrieben', erledigt: 'Erledigt' };
-  if (!an && !confirm(`Haken „${NAMEN[schritt] || schritt}“ zurücknehmen?`)) return;
+  // 1.12.0 (Codex #19): Galt die Rechnung auch für frühere Mitteilungen („mit“), kommen diese beim Zurücknehmen wieder auf „später“
+  const mitAbh = !an && schritt === 'rechnung' ? mitAbgehakt(aId) : [];
+  if (!an && !confirm(`Haken „${NAMEN[schritt] || schritt}“ zurücknehmen?` + (mitAbh.length ? `\n\nDiese Rechnung galt auch für die ${aufzaehlen(mitAbh.map(kurzName))}. ${mitAbh.length === 1 ? 'Sie steht' : 'Sie stehen'} dann wieder unter „Rechnung später“ und ${mitAbh.length === 1 ? 'kommt' : 'kommen'} mit dieser Rechnung.` : ''))) return;
   let extra = {};
   if (schritt === 'rechnung' && an){
     const schon = await schonAbgerechnet(p, aId);
@@ -853,21 +863,31 @@ async function haken(el){
   let frueher = [], antwort = '';
   if (schritt === 'rechnung' && an){
     const a = S.aufgaben.find(x => x.id === aId);
-    frueher = a ? mitgetragen(a) : [];
+    frueher = a ? mitgetragenBeimAbhaken(a) : [];
     if (frueher.length){
       antwort = await mitFragen(a, frueher);
       if (!antwort) return;
       const schon = await schonAbgerechnet(p, aId);
       if (schon){ stopp(schon + ' Nichts gespeichert.'); return; }
+      // Review: auch die früheren frisch prüfen – hat eine Kollegin eine davon inzwischen abgerechnet, droht eine doppelte Rechnung
+      const inzwischen = frueher.map(s0 => S.aufgaben.find(x => x.id === s0.id)).filter(s => s && !s.geloescht && s.rechnung);
+      if (antwort === 'ja' && inzwischen.length){ bleibend('err', `Achtung: ${esc(aufzaehlen(inzwischen.map(s => `die ${kurzName(s)} hat ${nameVon(s.rechnung.von) || s.rechnung.von} inzwischen abgerechnet (${deZeit(s.rechnung.zeit)})`)))}. Bitte absprechen, was in MOS'aik schon berechnet ist. Nichts gespeichert.`); return; }
     }
   }
   if (schritt === 'versand') extra = { empfaenger: el.dataset.e, ...(an ? { datum: heute() } : {}) };
   const gespeichert = await vermerk(p, { aufgabe: aId, schritt, wert: an, ...extra });
+  if (gespeichert && mitAbh.length) await mitZuruecknehmen(p, aId, mitAbh);
   if (gespeichert && schritt === 'rechnung' && an){
     const g = gleichzeitigVon(aId, 'rechnung');
     if (antwort === 'ja') await mitAbhaken(p, aId, frueher, extra.stand);
     if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`);
   }
+}
+/** Beim Abhaken: die früheren, die mit dieser Rechnung kommen. Ist die Aufgabe selbst „später“ (z. B. nach der Erinnerung),
+    auch die älteren „später“-Aufgaben ohne Träger (Review P4). */
+function mitgetragenBeimAbhaken(a){
+  if (!a.rechnungSpaeter) return mitgetragen(a);
+  return geschwister(a).filter(s => s.rechnungSpaeter && !s.rechnung && !traegerVon(s) && nachErstellt(s, a) < 0).sort(nachErstellt);
 }
 /** Rückfrage am Träger (B4): 'ja' | 'nein' | '' (abgebrochen) – eigenes Fenster, weil es drei Antworten gibt */
 function mitFragen(a, frueher){
@@ -899,9 +919,32 @@ async function mitAbhaken(p, traegerId, frueher, stand){
     }
   }finally{ S.schreiben--; }
   try{ await projektNeu(p); }catch(e){ zeichnen(); }
-  if (ok.length) hinweis('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
-  if (nicht.length) stopp(`Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
-  if (fehler.length) stopp(`Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
+  if (ok.length) bleibend('ok', `Rechnung vermerkt – auch für die ${esc(aufzaehlen(ok))}.`);
+  if (nicht.length) bleibend('err', `Nicht mitgehakt: ${esc(nicht.join(', '))}. Bitte dort nachsehen.`);
+  if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – steht weiter unter „Rechnung später“. Bitte dort „③ Rechnung geschrieben ✓“ klicken.`);
+}
+/** Frühere Übergaben desselben Projekts, die mit der Rechnung dieser Aufgabe abgehakt sind (rechnung.mit) */
+function mitAbgehakt(aId){
+  const a = S.aufgaben.find(x => x.id === aId);
+  return a ? geschwister(a).filter(s => s.rechnungNoetig && s.rechnung && s.rechnung.mit === aId).sort(nachErstellt) : [];
+}
+/** Rechnung des Trägers zurückgenommen: die mit ihr abgehakten früheren wieder auf „später“ (je ein eigener Vermerk) – nie still „abgerechnet“ lassen */
+async function mitZuruecknehmen(p, traegerId, frueher){
+  const ok = [], nicht = [], fehler = [];
+  S.schreiben++;
+  try{
+    let dir = null; try{ dir = await S.archiv.getDirectoryHandle(p); }catch(e){ fehler.push(...frueher.map(s => `${kurzName(s)} (${e.message})`)); }
+    for (const s0 of dir ? frueher : []){
+      const s = S.aufgaben.find(x => x.id === s0.id);   // nach dem eigenen Vermerk frisch gelesen
+      if (!s || s.geloescht || !s.rechnung || s.rechnung.mit !== traegerId){ nicht.push(kurzName(s0)); continue; }
+      try{ await B.vermerken(dir, { aufgabe: s.id, schritt: 'rechnung', wert: false, spaeter: true, von: ich() }); ok.push(kurzName(s)); }
+      catch(e){ fehler.push(`${kurzName(s)} (${e.message})`); }
+    }
+  }finally{ S.schreiben--; }
+  try{ await projektNeu(p); }catch(e){ zeichnen(); }
+  if (ok.length) bleibend('ok', `Rechnung zurückgenommen – die ${esc(aufzaehlen(ok))} ${ok.length === 1 ? 'steht' : 'stehen'} wieder unter „Rechnung später“.`);
+  if (nicht.length) bleibend('', `Inzwischen anders vermerkt, nicht geändert: ${esc(nicht.join(', '))}.`);
+  if (fehler.length) bleibend('err', `Nicht gespeichert für ${esc(fehler.join(', '))} – gilt noch als abgerechnet. Bitte dort im Rechnungs-Schritt „rückgängig“ klicken.`);
 }
 /** „Später – mit der nächsten Mitteilung“ und „Wieder später“ (B5): Vermerk Rechnung „nein“ mit Kennzeichen, vorher frisch lesen */
 async function rechnungSpaeterSetzen(p, aId, wieder){
@@ -915,7 +958,7 @@ async function rechnungSpaeterSetzen(p, aId, wieder){
   if (a.rechnungSpaeter && !wieder) return;   // eine Kollegin war schneller – steht schon unter „Rechnung später“
   if (await vermerk(p, { aufgabe: aId, schritt: 'rechnung', wert: false, spaeter: true })){
     const g = gleichzeitigVon(aId, 'rechnung');
-    if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie auf „später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
+    if (g) bleibend('err', `Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Jetzt steht sie auf „später“ – bitte absprechen, ob sie in MOS'aik schon geschrieben ist.`);
   }
 }
 /** „Doch jetzt abrechnen“ (B3): Vermerk Rechnung „nein“ ohne Kennzeichen – die Karte steht wieder unter „Rechnung schreiben“ */

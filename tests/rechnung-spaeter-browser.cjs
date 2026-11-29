@@ -6,6 +6,8 @@
 //  D. frühere inzwischen auf „jetzt“ gestellt → nicht mitgehakt, genannt
 //  E. Erinnerung: Vormerkung vor 9 Wochen ohne Träger → zurück in „Rechnung schreiben“ mit gelber Zeile, „Wieder später“; mit Träger bleibt sie später
 //  F. „frühere Rechnung“ ohne Stand; „Doch jetzt abrechnen“
+//  H. (Codex #19) Rechnung des Trägers zurückgenommen → die mitgehakte frühere wieder „später“, Träger zeigt wieder „gilt auch für“
+//  I. (Review) Kollegin rechnet die frühere ab, während die Rückfrage offen ist → „Ja“ speichert nichts, Warnung
 //  G. echtes BüroKit 1.11.0 zeigt eine Später-Aufgabe als „Rechnung schreiben“, ohne Fehlerzeile
 // node tests/rechnung-spaeter-browser.cjs [chromium]   (braucht die Git-Historie bis 1.11.0, in CI fetch-depth 0)
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
@@ -76,7 +78,7 @@ let browser, server, altRoot = '';
   const karte = (gruppe, text, pg = page) => pg.locator(`${gruppe} .karte`).filter({ has: pg.locator('.titel, .nr', { hasText: text }) });
   const aufklappen = async k => { if (!(await k.locator('.ausklapp').count())) await k.locator('button[data-mehr]').first().click(); await k.locator('.block .aktionen, .block .ampel').first().waitFor(); await page.waitForFunction(() => !/werden gelesen/.test(document.getElementById('liste').textContent)); };
 
-  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
+  const A = '26.0120 Einmal Ka', Bp = '26.0121 Zweimal Ka', C = '26.0122 Ja Ka', I = '26.0127 Doppelt Ka', D = '26.0123 Geaendert Ka', E = '26.0124 Erinnerung Ka', E2 = '26.0125 Traeger Ka', F = '26.0126 Ohnestand Ka';
   await anlegen(A, { n: 1 });
   const [b1, b2] = await anlegen(Bp, { n: 2, versandt: 1 });
   const [c1, c2] = await anlegen(C, { n: 2 });
@@ -84,6 +86,7 @@ let browser, server, altRoot = '';
   const [e1] = await anlegen(E, { n: 1 });
   const [e21] = await anlegen(E2, { n: 2, versandt: 1 });
   await anlegen(F, { n: 2, stand: false });
+  const [i1] = await anlegen(I, { n: 2 });
   const neunWochen = new Date(Date.now() - 63 * 864e5).toISOString();
   await handVermerk(E, { aufgabe: e1, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
   await handVermerk(E2, { aufgabe: e21, zeit: neunWochen, schritt: 'rechnung', wert: false, spaeter: true });
@@ -191,6 +194,42 @@ let browser, server, altRoot = '';
   await eC1.locator('.verlauf summary').click();
   assert.match(await eC1.locator('.verlauf').innerText(), /Rechnung später \(mit der nächsten Mitteilung\)[\s\S]*Rechnung ✓ \(mit der 2\. Mitteilung\)/);
   ok('C: „Ja, auch für die 1. Mitteilung“ → zwei Vermerke (eigener zuerst, dann mit), Verlauf und Haken nennen die 2. Mitteilung');
+
+  // ---------- H ----------
+  dialoge.length = 0;
+  const nH = (await vermerke(C)).length;
+  await page.evaluate(() => { document.getElementById('g-erledigt').open = true; });
+  const eC2 = karte('#g-erledigt', '2._Mitteilung_26.0122');
+  await aufklappen(eC2);
+  await eC2.locator('.ampel.ok button[data-s="rechnung"][data-wert="0"]').click();
+  await page.locator('#g-spaeter .karte .titel', { hasText: '1._Mitteilung_26.0122' }).waitFor({ state: 'attached' }); await fertig();
+  assert.match(dialoge[0], /zurücknehmen\?\n\nDiese Rechnung galt auch für die 1\. Mitteilung\. Sie steht dann wieder unter „Rechnung später“/);
+  const vH = await vermerke(C);
+  assert.equal(vH.length, nH + 2); assert.equal(vH.at(-2).aufgabe, c2); assert.equal(vH.at(-2).wert, false);
+  assert.deepEqual([vH.at(-1).aufgabe, vH.at(-1).wert, vH.at(-1).spaeter], [c1, false, true]);
+  assert.match((await karte('#g-spaeter', '1._Mitteilung_26.0122').innerText()).replace(/\s+/g, ' '), /wartet auf die Rechnung der 2\. Mitteilung/);
+  await aufklappen(karte('section.rechnung', '2._Mitteilung_26.0122'));
+  assert.match(await karte('section.rechnung', '2._Mitteilung_26.0122').locator('[data-gilt-auch]').innerText(), /gilt auch für: 1\. Mitteilung/);
+  ok('H: Rechnung des Trägers zurückgenommen → frühere wieder „später“ (eigener Vermerk), Träger zeigt wieder „gilt auch für“');
+
+  // ---------- I ----------
+  const kI1 = karte('section.rechnung', '1._Mitteilung_26.0127');
+  await aufklappen(kI1);
+  await kI1.locator('button[data-akt="spaeter"]').click();
+  await page.locator('#g-spaeter .karte .titel', { hasText: '1._Mitteilung_26.0127' }).waitFor({ state: 'attached' }); await fertig();
+  const kI2 = karte('section.rechnung', '2._Mitteilung_26.0127');
+  await aufklappen(kI2);
+  await kI2.locator('button.gut[data-s="rechnung"]').click();
+  await page.locator('#dlgMit[open]').waitFor();
+  await mod(I, 'vermerken', { aufgabe: i1, schritt: 'rechnung', von: 'Ben' });   // Kollegin rechnet die 1. inzwischen ab
+  const nI = (await vermerke(I)).length;
+  await page.locator('#mitJa').click();
+  await page.locator('#hinweise', { hasText: 'inzwischen abgerechnet' }).waitFor(); await fertig();
+  assert.match(await page.locator('#hinweise').innerText(), /die 1\. Mitteilung hat Ben Test inzwischen abgerechnet .*Nichts gespeichert\./);
+  assert.equal((await vermerke(I)).length, nI, 'nichts gespeichert');
+  await neuLesen();
+  assert.match(await page.locator('#hinweise').innerText(), /inzwischen abgerechnet/, 'Meldung übersteht das Neulesen');
+  ok('I: frühere während der Rückfrage abgerechnet → „Ja“ speichert nichts, Warnung bleibt stehen');
 
   // ---------- D ----------
   const kD1 = karte('section.rechnung', '1._Mitteilung_26.0123');
