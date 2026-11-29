@@ -645,15 +645,21 @@ function vergleichVon(a, e){
   }
   const rechnungen = mitR.filter(b => b.rechnung.stand === basisDatei), wer = [...new Set(rechnungen.map(b => kurzName(traeger(b))))];
   const zeit = rechnungen.map(b => b.rechnung.zeit).sort().pop();
+  if (e.r.fehler && e.r.fehler.length) return nein('Neuere Angaben aus BelegKit sind nicht lesbar (siehe oben) – BüroKit vergleicht darum nicht.');
   const x = e.basis && e.basis.get(basisDatei);
-  if (!x){ if (S.archiv && !e.laeuft) setTimeout(() => abrLesen(a.projekt.name, true), 0); return nein('Die Angaben der früheren Rechnung werden gelesen …'); }
+  if (!x){   // Haken neu dazugekommen: einmal nachlesen (nicht in jeder Zeichnung)
+    if (S.archiv && !e.laeuft && !(e.basisVersuch && Date.now() - e.basisVersuch < 5000)){ e.basisVersuch = Date.now(); setTimeout(() => abrLesen(a.projekt.name, true), 0); }
+    return nein('Die Angaben der früheren Rechnung werden gelesen …');
+  }
   if (x.fehler) return nein(`Die Angaben, nach denen die ${esc(aufzaehlen(wer))} abgerechnet wurde, sind nicht mehr lesbar (${esc(x.fehler)}) – bitte in MOS'aik nachsehen.`);
   const reihe = R.standVergleich(e.r.datei, basisDatei);
   if (reihe == null || reihe < 0) return nein(`Die neuesten lesbaren Angaben (vom ${esc(deZeit(e.r.stand.erstellt))}) sind älter als die, nach denen die ${esc(aufzaehlen(wer))} abgerechnet wurde – bitte in BelegKit prüfen.`);
   const diff = R.standDifferenz(x.stand, e.r.stand, { fester: e.fester });
   if (!diff.ok) return nein(`BüroKit kann die Angaben nicht sicher mit der Rechnung der ${esc(aufzaehlen(wer))} vergleichen: ${esc(diff.grund)}.`);
-  return { ok: true, diff, basis: { datei: basisDatei, stand: x.stand }, wer, zeit, gleicheDatei: reihe === 0 };
+  return { ok: true, diff, basis: { datei: basisDatei, stand: x.stand }, wer, zeit, gleicheDatei: reihe === 0, rechnungen: rechnungenKennung(a) };
 }
+/** Welche anderen Übergaben dieses Projekts gerade als abgerechnet vermerkt sind (Kennung, Zeit, Angaben) – zum Vergleich beim „③“ */
+const rechnungenKennung = a => geschwister(a).filter(b => b.rechnungNoetig && b.rechnung).map(b => `${b.id}@${b.rechnung.zeit}@${b.rechnung.stand || ''}`).sort().join('|');
 /** „Rechnung vom 29.11.2026 (1. Mitteilung)“ */
 const rechnungVom = vg => `Rechnung vom ${tagLang(vg.zeit)} (${aufzaehlen(vg.wer)})`;
 /** Zeile „weniger“: „Chloridanalyse(n): jetzt 4, abgerechnet 6“ */
@@ -965,7 +971,9 @@ async function haken(el){
       extra.stand = e.r.datei;
       // 1.13.0 (V9): wurde in diesem Fenster kopiert und gibt es inzwischen andere Angaben, die gezeigten vermerken – sonst überspränge
       // der nächste Vergleich, was dazwischen gespeichert wurde
-      const k = S.kopiert.get(aId);
+      const k = S.kopiert.get(aId), a0 = S.aufgaben.find(x => x.id === aId);
+      // Review: wurde seit dem Kopieren eine andere Rechnung dieses Projekts vermerkt oder zurückgenommen, passt die Kopie evtl. nicht mehr
+      if (k && a0 && k.rechnungen !== rechnungenKennung(a0) && !confirm('Seit dem Kopieren wurde bei einer anderen Mitteilung dieses Projekts eine Rechnung vermerkt oder zurückgenommen. Bitte in MOS\'aik prüfen, dass nichts doppelt oder gar nicht berechnet ist.\n\nTrotzdem als „Rechnung geschrieben“ markieren?')) return;
       if (k && k.datei !== e.r.datei){
         const w = await angabenFragen(k, e.r);
         if (!w) return;
@@ -1253,7 +1261,7 @@ $('liste').addEventListener('click', async e => {
       if (!text){ zeichnen(); stopp(`Nichts kopiert: seit der ${esc(rechnungVom(vg))} ist nichts dazugekommen.`); return; }
     }
     await kopieren(text, document.querySelector(`[data-abr-kopie="${CSS.escape(p)}"]`) || ak);
-    S.kopiert.set(aId, { datei: st.r.datei, erstellt: st.r.stand.erstellt, von: st.r.stand.von });   // V9
+    S.kopiert.set(aId, { datei: st.r.datei, erstellt: st.r.stand.erstellt, von: st.r.stand.von, rechnungen: a ? rechnungenKennung(a) : '' });   // V9
     if (a && !a.uebernommen && ich() && await vermerk(p, { aufgabe: aId, schritt: 'uebernommen' })){
       const g = gleichzeitigVon(aId, 'uebernommen');
       if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Positionen fast gleichzeitig kopiert (${esc(deZeit(g.zeit))}). Bitte absprechen, wer die Rechnung schreibt.`);

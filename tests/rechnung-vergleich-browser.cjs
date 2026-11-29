@@ -9,6 +9,8 @@
 //  F. V9: Angaben zwischen ① und ③ neu gespeichert → Rückfrage; „Ja“ vermerkt die gezeigte Datei, „Nein“ speichert nichts
 //  G. Träger mit mitgehakter früherer („später“) + V9: beide Vermerke mit der gezeigten Datei
 //  H. Angaben der früheren Rechnung nicht mehr lesbar → keine Umschaltung, gelbe Zeile
+//  I. (Review) zwischen ① und ③ wird bei einer anderen Mitteilung eine Rechnung vermerkt → Rückfrage vor dem Speichern
+//  J. neuere Angaben unlesbar → kein Vergleich (nicht „nichts dazugekommen“)
 // node tests/rechnung-vergleich-browser.cjs [chromium]   (braucht die Git-Historie bis 1.12.0, in CI fetch-depth 0)
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), http = require('node:http'), path = require('node:path');
 const { execFileSync } = require('node:child_process');
@@ -96,7 +98,7 @@ let browser, server, altRoot = '';
   const text = async l => (await l.innerText()).replace(/\s+/g, ' ').trim();
 
   const A = '26.0990 Vergleich Ka', Bp = '26.0991 Weniger Ka', C = '26.0992 Nichts Ka', C2 = '26.0993 Gleich Ka', D = '26.0994 Ohne Ka', E1 = '26.0995 Einmal Ka', E2 = '26.0996 Offen Ka',
-    F = '26.0997 Kopiert Ka', F2 = '26.0998 Nein Ka', G = '26.0999 Traeger Ka', H = '26.0989 Weg Ka';
+    F = '26.0997 Kopiert Ka', F2 = '26.0998 Nein Ka', G = '26.0999 Traeger Ka', H = '26.0989 Weg Ka', I = '26.0988 Dazwischen Ka', J = '26.0987 Kaputt Ka';
   await anlegen(A, { n: 2, staende: staende(A, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(A, '') }] });
   await anlegen(Bp, { n: 2, staende: staende(Bp, ['_3', '_4']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(Bp, '_3') }] });
   await anlegen(C, { n: 2, staende: staende(C, ['_2', '_3']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(C, '_2') }] });
@@ -109,6 +111,8 @@ let browser, server, altRoot = '';
   const [g1, g2, g3] = await anlegen(G, { n: 3, staende: staende(G, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(G, '') }] });
   await handVermerk(G, { aufgabe: g2, schritt: 'rechnung', wert: false, spaeter: true });
   await anlegen(H, { n: 2, staende: staende(H, ['_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(H, '') }] });
+  const [, i2] = await anlegen(I, { n: 3, staende: staende(I, ['', '_2']), rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(I, '') }] });
+  await anlegen(J, { n: 2, staende: { ...staende(J, ['']), [nrDatei(J, '_2')]: '{kaputt' }, rechnung: [{ i: 0, stand: 'Abrechnung/' + nrDatei(J, '') }] });
 
   await page.locator('#btnArchiv2').click();
   await page.locator('.karte').first().waitFor();
@@ -270,6 +274,23 @@ let browser, server, altRoot = '';
   assert.deepEqual(vG.slice(-2).map(v => [v.aufgabe, v.mit || '', v.stand]), [[g3, '', 'Abrechnung/' + nrDatei(G, '_2')], [g2, g3, 'Abrechnung/' + nrDatei(G, '_2')]]);
   assert.equal(vG[0].aufgabe, g1);
   ok('G: Träger mit mitgehakter früherer + V9 – beide Vermerke mit der gezeigten Datei');
+
+  // ---------- I ----------
+  const kI = karte('section.rechnung', '3._Mitteilung_26.0988');
+  await aufklappen(kI); await kopiere(kI);
+  await page.evaluate(async ([name, id, stand]) => { const p = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
+    await window.BueroAufgaben.vermerken(p, { aufgabe: id, schritt: 'rechnung', wert: true, von: 'Ka', stand }); }, [I, i2, 'Abrechnung/' + nrDatei(I, '_2')]);   // anderes Fenster
+  dialoge.length = 0;
+  await kI.locator('button.gut[data-s="rechnung"]').click(); await fertig(); await page.waitForTimeout(300);
+  assert.ok(dialoge.some(d => /^Seit dem Kopieren wurde bei einer anderen Mitteilung dieses Projekts eine Rechnung vermerkt oder zurückgenommen\./.test(d)), dialoge.join(' | '));
+  ok('I: andere Rechnung zwischen ① und ③ vermerkt → Rückfrage vor dem Speichern');
+
+  // ---------- J ----------
+  const kJ = karte('section.rechnung', '2._Mitteilung_26.0987');
+  await aufklappen(kJ);
+  assert.equal(await kJ.locator('[data-umschalt]').count(), 0);
+  assert.match(await text(kJ.locator('[data-kein-vergleich]')), /^Neuere Angaben aus BelegKit sind nicht lesbar/);
+  ok('J: neuere Angaben unlesbar → kein Vergleich');
 
   assert.doesNotMatch(await page.locator('#hinweise').innerText(), /nicht gelesen werden/);
   assert.deepEqual(errors, []);
