@@ -154,6 +154,15 @@ details.unter[open]>summary{margin-bottom:10px}
 .drei div{flex:1 1 200px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;font-size:13.5px;background:var(--panel2)}
 .drei div b{display:block;font-size:12px;color:var(--muted)}
 .ampel{font-size:13.5px;margin:2px 0 6px}
+/* 1.13.1: Kennzeile der Word-Datei (G1) und Übungsband (G4) */
+.kenn{margin-top:10px;border-radius:9px;padding:8px 12px;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;font-size:14px}
+.kenn.rot{background:var(--err-l);border:1px solid var(--err);font-weight:600}
+.kenn.gelb{background:var(--warn-l);border:1px solid var(--warn)}
+.kenn .sp{flex:1}
+.box .kenn{margin:0 0 8px}
+#uebungBand{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 16px;background:#b3261e;color:#fff;font-size:13.5px;position:relative;z-index:6}
+#uebungBand b{letter-spacing:.04em}
+#uebungBand a{color:#fff;font-weight:600}
 .ampel.ok{color:var(--ok)} .ampel.warn{color:var(--warn)}
 .ampel ul{margin:3px 0 0;padding-left:18px}
 .ampel.info{color:var(--accent-2);font-weight:600}
@@ -323,7 +332,7 @@ dialog .zeile>label{flex:1 1 200px}
 <script src="anschreiben.js"></script>
 <script>
 'use strict';
-const APP_VERSION = '1.13.0';
+const APP_VERSION = '1.13.1';
 const B = window.BueroAufgaben, R = window.BueroAbrechnung, AS = window.Anschreiben, SO = window.SpektronOrdner;
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -399,13 +408,33 @@ const wordLink = win => 'ms-word:ofe|u|' + fileUrl(win);
 /** Knopf „In Word öffnen“ – ein Link (Klick = echte Nutzeraktion); kopiert zusätzlich den Pfad, falls Word nicht aufgeht */
 const wordKnopf = (win, text = '📝 In Word öffnen', cls = '') => `<a class="knopf${cls ? ' ' + cls : ''}" href="${esc(wordLink(win))}" data-word="${esc(win)}" title="Öffnet die Datei in Word. Falls nicht: Der Pfad wird kopiert.">${text}</a>`;
 
+/* ---------- 1.13.1 (G4): Übung der Projektzentrale ----------
+   Während der Übung zeigt der gemeinsame Ordner-Griff „archiv“ auf <echtes Archiv>/_Spektron-Uebung/Übung <Kürzel>, der echte liegt
+   unter „archiv-echt“. Übung = es gibt „archiv-echt“ UND der Archivordner von BüroKit liegt genau dort (wie AidKit: resolve → genau
+   [„_Spektron-Uebung“, „Übung …“]). Nur lesen: BüroKit schreibt und löscht „archiv-echt“ nie und beendet die Übung nicht. */
+const UEB_ORDNER = '_Spektron-Uebung';
+async function uebungPruefen(){
+  let an = false;
+  try{
+    const echt = S.archiv ? await KV.get('archiv-echt') : null;
+    const pfad = echt && echt.kind === 'directory' && echt.resolve ? await echt.resolve(S.archiv) : null;
+    an = Array.isArray(pfad) && pfad.length === 2 && String(pfad[0]).normalize('NFC') === UEB_ORDNER && /^Übung \S/.test(String(pfad[1]).normalize('NFC'));
+  }catch(e){ an = false; }
+  S.uebung = an;
+  let b = $('uebungBand');
+  if (!an){ if (b) b.remove(); return; }
+  if (!b){ b = document.createElement('div'); b.id = 'uebungBand'; b.setAttribute('role', 'status'); document.body.prepend(b); }
+  b.innerHTML = '<span><b>ÜBUNG</b> – du arbeitest im Übungsordner. Deine echten Aufgaben siehst du nach „Übung beenden“ in der Projektzentrale.</span>'
+    + '<a href="../Projektzentrale/" target="projektzentrale">Projektzentrale öffnen ↗</a>';
+}
+
 /* ---------- Archivordner ---------- */
 async function archivWaehlen(){
   try{
     const dir = await window.showDirectoryPicker({ mode: 'readwrite', id: 'buerokit-archiv' });
     if (PROJ_RE.test(dir.name)){ alert(`„${dir.name}“ ist ein einzelner Projektordner. Bitte den Ordner darüber wählen, in dem alle Projekte liegen.`); return; }
     await KV.set('archiv', dir).catch(() => {});
-    S.archiv = dir; await allesLesen();
+    S.archiv = dir; await uebungPruefen(); await allesLesen();   // 1.13.1 (G4): anderer Ordner von Hand → Band weg
   }catch(e){ if (e.name !== 'AbortError') { hinweiseLeeren(); hinweis('err', 'Ordner konnte nicht geöffnet werden: ' + esc(e.message)); } }
 }
 async function start(){
@@ -415,6 +444,7 @@ async function start(){
   let a = null; try{ a = await KV.get('archiv'); }catch(e){}
   if (!a){ $('start').hidden = false; return; }
   S.archiv = a;
+  await uebungPruefen();   // 1.13.1 (G4)
   const st = await a.queryPermission({ mode: 'readwrite' }).catch(() => 'prompt');
   if (st === 'granted'){ await allesLesen(); return; }
   $('start').hidden = false; $('startRecht').hidden = false;
@@ -458,10 +488,19 @@ async function allesLesen(stumm = false){
   }
 }
 /* ---------- Word-Dateien je Mitteilung (Bericht + Anschreiben, auch 2., 3. Mitteilung …) ---------- */
-S.mitt = new Map();   // "<Projekt>|<Ordner>" → { liste: [{ name, t }], zeit }
+S.mitt = new Map();   // "<Projekt>|<Ordner>" → { liste: [{ name, t }], zeit } – 1.13.1: auch die PDFs (t immer 0, nur ob es sie gibt)
+S.kenn = new Map();   // 1.13.1 (G1): "<Projekt>|<Word-Pfad>" → { t, size, k: ['entwurf'|'uebung'|'vorlaeufig'] | null } – nur offene Versände
 const mittOrdner = a => { const w = String(a.word || ''); return w.includes('/') ? w.slice(0, w.lastIndexOf('/')) : 'Mitteilungen'; };
 const mittKey = a => a.projekt.name + '|' + mittOrdner(a);
 function wordInfo(a){ const c = S.mitt.get(mittKey(a)); return AS.wordDateien(c ? c.liste : [], a.word); }
+/** 1.13.1 (G2): die PDF mit gleichem Namen neben der Word-Datei (aus dem minütlichen Lesen) – Pfad relativ zum Projekt oder '' */
+const pdfName = word => base(word).replace(/\.docx?$/i, '.pdf').normalize('NFC').toLowerCase();
+function pdfNeben(a, w = wordInfo(a)){
+  if (!w.bericht || !istWord(w.bericht)) return '';
+  const c = S.mitt.get(mittKey(a)), soll = pdfName(w.bericht);
+  const x = c && c.liste.find(e => /\.pdf$/i.test(e.name) && e.name.normalize('NFC').toLowerCase() === soll);
+  return x ? w.bericht.slice(0, w.bericht.length - base(w.bericht).length) + x.name : '';
+}
 /** Bericht für Titel, Gegenlesen und Anschreiben – nennt die Übergabe ein Anschreiben, die Mitteilung mit derselben Nummer */
 function berichtVon(a){ const w = wordInfo(a); return w.bericht || (w.nr ? `${mittOrdner(a)}/${w.nr}. Mitteilung.docx` : a.word); }
 /** Liest den Mitteilungen-Ordner der offenen Gutachten (je Projekt höchstens einmal pro Minute), zeichnet neu, wenn sich etwas geändert hat */
@@ -481,6 +520,18 @@ async function mittLesen(nurProjekt){
         for (const teil of mittOrdner(a).split('/').filter(Boolean)) dir = await dir.getDirectoryHandle(teil);
         for await (const [name, h] of dir.entries()) if (h.kind === 'file' && /\.docx?$/i.test(name) && !/^~\$/.test(name))
           liste.push({ name, t: /mitteilung/i.test(name) && !/^anschreiben/i.test(name) ? await h.getFile().then(f => f.lastModified).catch(() => 0) : 0 });
+          else if (h.kind === 'file' && /\.pdf$/i.test(name)) liste.push({ name, t: 0 });   // 1.13.1 (G2): die PDF neben der Word-Datei
+        // 1.13.1 (G1): Kopfzeilen der übergebenen Word-Datei – nur bei offenem Versand, nur wenn die Datei neu oder geändert ist
+        for (const b of new Set(S.aufgaben.filter(x => mittKey(x) === k && x.art === 'gutachten' && !x.geloescht && !x.erledigt && !x.abgeschlossen)
+          .map(x => AS.wordDateien(liste, x.word).bericht).filter(Boolean))){
+          const name = base(b), key = a.projekt.name + '|' + b;
+          if (!liste.some(x => x.name === name)) continue;
+          const f = await dir.getFileHandle(name).then(h => h.getFile()).catch(() => null), vor = S.kenn.get(key);
+          if (!f || (vor && vor.t === f.lastModified && vor.size === f.size)) continue;
+          const kz = await R.wordKennzeilen(f);
+          if (!vor || JSON.stringify(vor.k) !== JSON.stringify(kz)) anders = true;
+          S.kenn.set(key, { t: f.lastModified, size: f.size, k: kz });
+        }
       }catch(e){ liste = alt ? alt.liste : []; }
       liste.sort((x, y) => x.name.localeCompare(y.name));
       if (!alt || JSON.stringify(alt.liste) !== JSON.stringify(liste)) anders = true;
@@ -768,6 +819,20 @@ function hauptHtml(a, gruppe){
   if (k === 'rechnung') return offen ? details : `<button type="button" class="primary" data-mehr="${esc(a.id)}">Rechnung schreiben →</button>`;
   return details;
 }
+/** 1.13.1 (G1): Kennzeile oben in der übergebenen Word-Datei – rot bei „ENTWURF – nicht versenden“ und „ÜBUNG – kein echtes Gutachten“
+    (in der Übung, mit dem roten Band, erwartet → keine Zeile), gelb bei „Vorläufig …“. Nur Hinweis, keine Sperre; nur bis zum Versand.
+    knopf = Rückfrage-Knopf mit Vorschlag (an der Karte; in den Details ohne). Datei nicht lesbar → nichts. */
+function kennHtml(a, knopf){
+  if (a.art !== 'gutachten' || a.erledigt || a.abgeschlossen) return '';
+  const b = wordInfo(a).bericht, e = b && S.kenn.get(a.projekt.name + '|' + b), k = e && e.k;
+  if (!k || !k.length) return '';
+  const rot = k.includes('entwurf') ? ['ein Entwurf', 'ENTWURF – nicht versenden'] : k.includes('uebung') && !S.uebung ? ['eine Übung', 'ÜBUNG – kein echtes Gutachten'] : null;
+  let h = '';
+  if (rot) h += `<div class="kenn rot" role="note"><span>⚠ Diese Datei ist ${rot[0]} („${rot[1]}“) – nicht versenden. Bitte beim Sachverständigen nachfragen.</span>`
+    + (knopf && !a.frage ? `<span class="sp"></span>${frageKnopf(a, `Die übergebene Datei „${base(b)}“ trägt oben „${rot[1]}“. Bitte die fertige Mitteilung übergeben oder sagen, ob diese so raus soll.`)}` : '') + '</div>';
+  if (k.includes('vorlaeufig')) h += '<div class="kenn gelb" role="note">Oben in der Datei steht „Vorläufig – beruht auf einem vorläufigen Prüfbericht“.</div>';
+  return h;
+}
 function karte(a, gruppe){
   const l = leseProjektordner(a.projekt.name, S.personen) || { nr: a.projekt.nr, ort: a.projekt.name, kuerzel: '' };
   const t = heute(), offen = S.offen.has(a.id);
@@ -790,7 +855,7 @@ function karte(a, gruppe){
     : a.art !== 'gutachten' ? `<span class="meta">von ${esc(nameVon(a.von) || '–')}, ${esc(kurzDatum(a.erstellt))}</span>` : '';
   return `<article class="karte ${FARBE[gruppe] || ''}" data-id="${esc(a.id)}">
     <div class="zeile1"><span class="nr">${esc(l.nr)}</span><span class="ort">${esc(l.ort)}</span>${sv}${badges.join('')}</div>
-    <div class="titel">${esc(titelVon(a))}</div>${hinweisZeile}${frage}${a.erledigt ? spaeterZeile(a) : ''}
+    <div class="titel">${esc(titelVon(a))}</div>${hinweisZeile}${frage}${kennHtml(a, true)}${a.erledigt ? spaeterZeile(a) : ''}
     <div class="unten">${a.art === 'gutachten' ? wegHtml(a) : wer}<span class="sp"></span>${a.art === 'gutachten' && wer ? wer : ''}${hauptHtml(a, gruppe)}</div>
     ${offen ? `<div class="ausklapp">${details(a)}</div>` : ''}
   </article>`;
@@ -813,8 +878,12 @@ function versandHtml(a){
   const p = a.projekt.name, n = a.empfaenger.length, v = Object.keys(a.versand).length;
   let links = '';
   const w = wordInfo(a), stamm = base(w.bericht).replace(/\.docx?$/i, '');
-  if (a.pdf && a.pdf.pdf) links += dateiZeile('📄', 'Bericht (PDF)', a.pdf.pdf, p);
-  if (w.bericht) links += dateiZeile('📝', a.pdf && a.pdf.pdf ? 'Bericht (Word)' : 'Bericht (Word) – PDF daneben speichern', w.bericht, p);
+  // 1.13.1 (G2): liegt die PDF neben der Word-Datei, steht sie zuerst – die Word-Datei nur noch zum Nachsehen. Alte Übergaben mit
+  // PDF-Pfad am Haken „PDF“ (bis Projektzentrale 1.27) wie bisher.
+  const altPdf = !!(a.pdf && a.pdf.pdf), pdf = altPdf ? '' : pdfNeben(a, w);
+  if (altPdf) links += dateiZeile('📄', 'Bericht (PDF)', a.pdf.pdf, p);
+  if (pdf) links += dateiZeile('📄', 'Bericht (PDF)', pdf, p);
+  if (w.bericht) links += dateiZeile('📝', altPdf ? 'Bericht (Word)' : pdf ? 'Bericht (Word) – nur zum Nachsehen' : 'Bericht (Word) – PDF daneben speichern', w.bericht, p);
   else if (a.word) links += `<div class="meta">Die ${w.nr ? w.nr + '. ' : ''}Mitteilung selbst ist in „${esc(mittOrdner(a))}“ nicht zu finden – die Übergabe nennt nur „${esc(base(a.word))}“.</div>`;
   w.anschreiben.forEach(x => { links += dateiZeile('✉', AS.anschreibenTitel(x, stamm), x, p); });
   if (a.anlagen.length) a.anlagen.forEach((x, i) => { links += istPfad(x) ? dateiZeile(anlageIcon(x), `Anlage ${i + 1} · ${base(x)}`, x, p)
@@ -824,11 +893,11 @@ function versandHtml(a){
       (g.bericht ? dateiZeile('📝', `${g.nr}. Mitteilung`, g.bericht, p) : `<div class="meta">${g.nr}. Mitteilung – Word-Datei nicht gefunden</div>`)
       + g.anschreiben.map(x => dateiZeile('✉', `${AS.anschreibenTitel(x, '')} (${g.nr}. Mitteilung)`, x, p)).join('')).join('')}</details>`;
   links += `<div class="tipp">💡 In Outlook: <b>Datei anfügen → Diesen PC durchsuchen</b>, oben ins Feld „Dateiname“ einfügen, Enter.</div>
-    <div class="kl" style="margin-top:8px"><button type="button" data-kopie="${esc(winPfad(p))}">📂 Projektordner-Pfad kopieren</button>${w.bericht ? `<button type="button" data-kopie="${esc(winPfad(p, w.bericht))}">📝 Word-Pfad kopieren</button>` : ''}</div>`;
+    <div class="kl" style="margin-top:8px"><button type="button" data-kopie="${esc(winPfad(p))}">📂 Projektordner-Pfad kopieren</button>${pdf ? `<button type="button" data-kopie="${esc(winPfad(p, pdf))}">📄 PDF-Pfad kopieren</button>` : w.bericht ? `<button type="button" data-kopie="${esc(winPfad(p, w.bericht))}">📝 Word-Pfad kopieren</button>` : ''}</div>`;
   const rechts = a.empfaenger.map(r => {
     const vv = a.versand[r.id], post = !/@/.test(r.details || '');
     const mail = (String(r.details || '').match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/) || [])[0];
-    const anschrift = String(r.details || '').split(/\r?\n/).filter(z => z.trim() && !/@/.test(z)).join('\n');
+    const anschrift = AS.zeilen(r.details).filter(z => !/@/.test(z)).join('\n');   // 1.13.1 (G3): auch eine Zeile mit Kommas
     return `<div class="empf${vv ? ' versandt' : ''}"><div class="n"><b>${esc(r.label || r.gruppe)}${post ? ' <span class="badge gelb">per Post</span>' : ''}</b><div class="adr">${esc(r.details)}</div>
         <div class="kl">${mail ? `<button type="button" class="link" data-kopie="${esc(mail)}">E-Mail-Adresse kopieren</button>` : ''}${anschrift ? `<button type="button" class="link" data-kopie="${esc(anschrift)}">Anschrift kopieren</button>` : ''}
           <button type="button" class="link" ${da(a, ` data-anschreiben="${esc(r.id)}"`)}>📄 Anschreiben${post ? '' : ' + E-Mail-Text'}</button></div></div>
@@ -836,7 +905,7 @@ function versandHtml(a){
         : `<div class="knoepfe"><button type="button" class="gut" ${da(a, ` data-s="versand" data-e="${esc(r.id)}" data-wert="1"`)}${dis()}>Versandt ✓</button></div>`}
     </div>`;
   }).join('');
-  return `<div class="zwei"><div class="box"><h3>📎 Das geht mit <small>Bericht${w.anschreiben.length ? ' + Anschreiben' : ''}${a.anlagen.length ? ` + ${a.anlagen.length} Anlage${a.anlagen.length === 1 ? '' : 'n'}` : ''}</small></h3>${links}</div>
+  return `<div class="zwei"><div class="box"><h3>📎 Das geht mit <small>Bericht${w.anschreiben.length ? ' + Anschreiben' : ''}${a.anlagen.length ? ` + ${a.anlagen.length} Anlage${a.anlagen.length === 1 ? '' : 'n'}` : ''}</small></h3>${kennHtml(a, false)}${links}</div>
     <div class="box"><h3>✉ An wen <small>${v} von ${n} erledigt</small></h3>${rechts}</div></div>`;
 }
 function aktionenHtml(a){
@@ -945,7 +1014,7 @@ function abrechnungHtml(a){
 function kopfText(a, stand){
   const pd = (stand && stand.projektdaten) || {}, l = leseProjektordner(a.projekt.name, S.personen) || { nr: a.projekt.nr };
   const ag = a.empfaenger.find(r => r.gruppe === 'versicherung');
-  const anschrift = ag ? String(ag.details || '').split(/\r?\n/).filter(z => z.trim() && !/@/.test(z)) : String(pd.auftraggeber || '').split(/\r?\n|,\s*/);
+  const anschrift = ag ? AS.zeilen(ag.details).filter(z => !/@/.test(z)) : String(pd.auftraggeber || '').split(/\r?\n|,\s*/);   // 1.13.1 (G3): Regel wie BerichtKit
   return R.rechnungskopf({ anschrift, schadennummer: pd.schadennummer, objekt: pd.objekt, projekt: l.nr || a.projekt.nr });
 }
 
@@ -1017,6 +1086,7 @@ async function haken(el){
       if (antwort === 'ja' && inzwischen.length){ bleibend('err', `Achtung: ${esc(aufzaehlen(inzwischen.map(s => `die ${kurzName(s)} hat ${nameVon(s.rechnung.von) || s.rechnung.von} inzwischen abgerechnet (${deZeit(s.rechnung.zeit)})`)))}. Bitte absprechen, was in MOS'aik schon berechnet ist. Nichts gespeichert.`); return; }
     }
   }
+  if (schritt === 'versand' && an && !(await pdfVorVersandOk(p, aId))) return;   // 1.13.1 (G2): abgebrochen – nichts gespeichert
   if (schritt === 'versand') extra = { empfaenger: el.dataset.e, ...(an ? { datum: heute() } : {}) };
   // Codex #19: folgen Vermerke an früheren Mitteilungen, bleiben die Knöpfe bis zum Schluss gesperrt (kein „rückgängig“ dazwischen)
   const folgt = rueck || antwort === 'ja';
@@ -1034,6 +1104,34 @@ async function haken(el){
   if (gespeichert && schritt === 'rechnung' && an){
     if (g) stopp(`Achtung: ${esc(nameVon(g.von) || g.von)} hat die Rechnung fast gleichzeitig als geschrieben markiert (${esc(deZeit(g.zeit))}). Bitte absprechen, ob in MOS'aik zwei Rechnungen entstanden sind.`);
   }
+}
+/** 1.13.1 (G2): vor „Versandt ✓“ – liegt neben der Mitteilung keine PDF oder ist sie älter als die Word-Datei, einmal je Karte fragen
+    (Ordner dafür frisch gelesen). Kein neues Feld: „schon gefragt“ gilt nur in diesem Fenster. Alte Übergaben mit PDF-Pfad am Haken
+    „PDF“ wie bisher (keine Frage); Ordner nicht lesbar oder keine Word-Datei in der Übergabe: wie bisher. → true = weiter, false = abgebrochen */
+S.pdfGefragt = new Set();
+const dateiZeit = ms => { const d = new Date(ms); return isNaN(d) ? '' : d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) + ' ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); };
+async function pdfVorVersandOk(p, aId){
+  const a = S.aufgaben.find(x => x.id === aId);
+  if (!a || a.art !== 'gutachten' || (a.pdf && a.pdf.pdf) || S.pdfGefragt.has(aId)) return true;
+  const w = wordInfo(a);
+  if (!w.bericht || !istWord(w.bericht)) return true;
+  let word = null, pdf = null;
+  try{
+    let dir = await S.archiv.getDirectoryHandle(p);
+    for (const teil of w.bericht.split('/').slice(0, -1).filter(Boolean)) dir = await dir.getDirectoryHandle(teil);
+    const wn = base(w.bericht).normalize('NFC').toLowerCase(), pn = pdfName(w.bericht);
+    for await (const [name, h] of dir.entries()) if (h.kind === 'file'){
+      const n = name.normalize('NFC').toLowerCase();
+      if (n === wn) word = await h.getFile(); else if (n === pn) pdf = await h.getFile();
+    }
+  }catch(e){ return true; }
+  let frage = '';
+  if (!pdf) frage = 'Neben der Mitteilung liegt keine PDF.';
+  else if (word && pdf.lastModified < word.lastModified) frage = `Die PDF ist älter als die Word-Datei (PDF vom ${dateiZeit(pdf.lastModified)}, Word vom ${dateiZeit(word.lastModified)}) – wurde nach dem PDF noch etwas geändert?`;
+  if (!frage) return true;
+  if (!confirm(frage + '\n\nTrotzdem als versandt markieren?')) return false;
+  S.pdfGefragt.add(aId);
+  return true;
 }
 /** V9: „Inzwischen gibt es neuere Angaben …“ → 'ja' | 'nein' | '' (abgebrochen) */
 function angabenFragen(k, r){

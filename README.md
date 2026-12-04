@@ -1,8 +1,18 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.0** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.1** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.13.1 · 04.12.2026 (Fehlersuche Dezember, Lauf 2: Versand und Anschreiben)
+
+- **Die PDF geht raus, nicht die Word-Datei:** Liegt neben der Mitteilung eine PDF mit gleichem Namen (z. B. `1._Mitteilung_26.0123.pdf`), steht unter „📎 Das geht mit“ zuerst **„Bericht (PDF)“** mit „Pfad kopieren“, darunter „Bericht (Word) – nur zum Nachsehen“. Unten heißt der Knopf dann **„📄 PDF-Pfad kopieren“** statt „📝 Word-Pfad kopieren“. Ohne PDF wie bisher („Bericht (Word) – PDF daneben speichern“). BüroKit sieht dafür im Ordner nach, den es ohnehin jede Minute liest.
+- **Rückfrage bei „Versandt ✓“:** Liegt keine PDF neben der Mitteilung („Neben der Mitteilung liegt keine PDF.“) oder ist sie älter als die Word-Datei („Die PDF ist älter als die Word-Datei (PDF vom …, Word vom …) – wurde nach dem PDF noch etwas geändert?“), fragt BüroKit einmal je Karte „Trotzdem als versandt markieren?“. Abbrechen speichert nichts. Der Ordner wird dafür frisch gelesen. Keine Sperre.
+- **Anschrift in einer Zeile:** Die Projektzentrale speichert Auftraggeber, Versicherungsnehmer usw. als eine Zeile mit Kommas („Name, z. Hd. Frau X, Straße 5, 12345 Ort“). BüroKit teilt sie jetzt wie BerichtKit (an Zeilenumbrüchen, „;“ und „, “) – im Anschriftfeld des Anschreibens, bei der Anrede („Sehr geehrte Frau X,“ statt „Sehr geehrte Damen und Herren,“), beim Satz „Eine Ausfertigung …“ (verglichen wird die Namenszeile – wer selbst beauftragt, bekommt keine Ausfertigung an sich selbst) und bei „Anschrift kopieren“ / „Rechnungskopf kopieren“. Wirkt auch für Gutachten, die schon beim Büro liegen; gespeichert wird nichts anders. Ein Komma im Firmennamen selbst („Müller, Meier & Partner GmbH“) teilt auch den Namen – wie in BerichtKit.
+- **Entwurf erkannt:** Trägt die übergebene Word-Datei oben „ENTWURF – nicht versenden“ oder „ÜBUNG – kein echtes Gutachten“, steht an der Karte rot „Diese Datei ist ein Entwurf … – nicht versenden. Bitte beim Sachverständigen nachfragen.“ mit dem Knopf „Rückfrage …“ (Text vorbereitet). „Vorläufig – beruht auf einem vorläufigen Prüfbericht“: nur eine gelbe Zeile. BüroKit liest dafür die Kopfzeilen der Word-Datei; ist sie nicht lesbar, steht nichts da. Nur bis zum Versand, keine Sperre.
+- **Übung:** Läuft in der Projektzentrale die Übung „Lernen durch Machen“, zeigt BüroKit oben ein rotes Band „ÜBUNG – du arbeitest im Übungsordner. Deine echten Aufgaben siehst du nach „Übung beenden“ in der Projektzentrale.“ mit Link zur Projektzentrale. Die rote ÜBUNG-Zeile an den Karten entfällt dann (dort ist sie gewollt). BüroKit liest dafür nur den Eintrag der Projektzentrale im Browser, schreibt ihn nie und beendet die Übung nicht. Wer in BüroKit von Hand einen anderen Archivordner wählt, sieht das Band nicht mehr.
+- **Daten:** kein neues Feld, kein neues Format; `buero-aufgaben.js` und `spektron-ordner.js` unverändert (byte-gleich mit der Projektzentrale); Rechnung wie 1.13.0. Alte Übergaben mit PDF-Pfad am Haken „PDF“ wie bisher.
+- Tests: neu `tests/anschrift-zeilen.cjs` (gleich wie BerichtKit, BerichtKit daneben), `tests/kennzeilen.cjs` (Word-Dateien von BerichtKit, `tests/fixtures/kennzeilen`), `tests/bugrun-1.13.1-browser.cjs` (G1–G4, BüroKit 1.13.0 und die echte Projektzentrale daneben).
 
 ## Neu in 1.13.0 · 29.11.2026 (Nur das Neue seit der letzten Rechnung)
 
@@ -145,6 +155,9 @@ Das Datenmodul `buero-aufgaben.js` ist in BüroKit und Projektzentrale byte-glei
 node tests/aufgaben.cjs                    # Datenmodul gegen echte temporäre Ordner (+ byte-gleich mit ../projektzentrale)
 node tests/abrechnung.cjs                  # BelegKit-Stand lesen, Quellen vergleichen, Kopierformat, je Person
 node tests/anschreiben.cjs                 # Anschreiben: Verteiler-Satz ohne Doppelung, Anrede, Texte, echte Word-Datei
+node tests/anschrift-zeilen.cjs             # 1.13.1: Anschrift in einer Zeile teilen wie BerichtKit (+ gleich mit ../berichtkit)
+node tests/kennzeilen.cjs                  # 1.13.1: ENTWURF/ÜBUNG/Vorläufig im Kopf der Word-Datei
 node tests/buerokit-browser.cjs chromium   # Oberfläche im echten Browser (Playwright)
 node tests/kollegen-browser.cjs chromium   # zwei Büro-Fenster: Aktualisieren, doppelte Rechnung, Fälligkeit tippen
+node tests/bugrun-1.13.1-browser.cjs chromium  # 1.13.1: PDF beim Versand, Anschrift, Entwurf, Übungsband (+ ../projektzentrale)
 ```

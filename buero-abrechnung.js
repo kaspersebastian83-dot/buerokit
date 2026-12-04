@@ -98,6 +98,31 @@ async function seitenJetzt(file, name){
   return null;
 }
 
+/* ---------- 1.13.1 (G1): Kennzeilen von BerichtKit im Kopf der Word-Datei ----------
+   BerichtKit schreibt sie rot bzw. schwarz in die Kopfzeile jeder Folgeseite (und aufs Deckblatt): „ENTWURF – nicht versenden“
+   (gesperrter Bericht, „Entwurf herunterladen“), „ÜBUNG – kein echtes Gutachten“ (Übungsprojekt), „Vorläufig – beruht auf einem
+   vorläufigen Prüfbericht“. Gelesen werden nur die Kopfzeilen (word/headerN.xml laut document.xml.rels), Absatz für Absatz – Word
+   teilt Text beim Speichern oft in mehrere Stücke. Nur lesen; die Datei wird einmal gelesen. → ['entwurf'|'uebung'|'vorlaeufig', …]
+   (leer = keine), null = nicht lesbar (dann zeigt BüroKit nichts). */
+const KENNZEILEN = [['entwurf', /ENTWURF *[–-] *nicht +versenden/], ['uebung', /ÜBUNG *[–-] *kein +echtes +Gutachten/],
+  ['vorlaeufig', /Vorläufig *[–-] *beruht +auf +einem +vorläufigen +Prüfbericht/]];   // je in einem Absatz
+const xmlText = t => str(t).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+  .replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(+d)).replace(/&amp;/g, '&');
+/** Text einer Word-XML-Datei, ein Absatz je Zeile */
+const absatzTexte = xml => str(xml).split(/<\/w:p>/).map(p => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => xmlText(m[1])).join(''))
+  .map(z => z.normalize('NFC').replace(/[\u00a0\u202f\t]/g, ' ')).filter(z => z.trim()).join('\n');
+async function wordKennzeilen(file){
+  try{
+    const buf = await file.arrayBuffer(), f = { arrayBuffer: async () => buf };   // einmal lesen, mehrere Einträge
+    const rels = await zipEintrag(f, 'word/_rels/document.xml.rels');
+    if (rels == null) return null;
+    const ziele = [...new Set([...str(rels).matchAll(/Target="([^"]*header\d*\.xml)"/g)].map(m => 'word/' + m[1].replace(/^\/?(word\/)?/, '')))];
+    let text = '';
+    for (const z of ziele){ const x = await zipEintrag(f, z); if (x != null) text += absatzTexte(x) + '\n'; }
+    return KENNZEILEN.filter(([, re]) => re.test(text)).map(([k]) => k);
+  }catch(e){ return null; }
+}
+
 /* ---------- Stornierte Proben (Audit Lauf 3, C4/C5) ----------
    Gleich halten mit BelegKit labelkitInfo/storniert: fünf Listen, jede Probe mit wahrem „storniert“. BelegKit vor 1.17.0 hat
    stornierte Proben noch mitgezählt. */
@@ -603,7 +628,7 @@ function tsvDifferenz(diff){
 }
 
 const api = { ORDNER, neuesterStand, standVergleichen, standBewerten, standPruefen, quelleName, jePerson, zahlText, tsv, fmt, euro,
-  seitenJetzt, stornierteProben, standRechnetStornoMit, ergebnisInfo, stornoText, rechnungskopf,
+  seitenJetzt, wordKennzeilen, stornierteProben, standRechnetStornoMit, ergebnisInfo, stornoText, rechnungskopf,
   standLesen, standSchluessel, standVergleich, festerAnteil, standDifferenz, tsvDifferenz, terminText, stornoAusHinweisen };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.BueroAbrechnung = api;
 })(typeof window !== 'undefined' ? window : globalThis);

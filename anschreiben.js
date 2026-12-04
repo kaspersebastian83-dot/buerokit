@@ -53,12 +53,17 @@ const liste = w => (w.length <= 1 ? w.join('') : w.slice(0, -1).join(', ') + ' u
 const gross = t => t.charAt(0).toUpperCase() + t.slice(1);
 const kNorm = k => s(k).normalize('NFC').toLowerCase().replace(/[\s.]/g, '');
 
+/** 1.13.1 (G3): Zeilen einer Anschrift – dieselbe Regel wie BerichtKit (bericht-gemeinsam.js, zeilen): geteilt an Zeilenumbrüchen,
+    „;“ und „, “. Die Projektzentrale speichert Auftraggeber usw. als eine Zeile „Name, z. Hd. Frau X, Straße 5, 12345 Ort“.
+    Gleich halten mit BerichtKit – tests/anschreiben.cjs vergleicht beide (CI: BerichtKit daneben, Pflicht). Gespeichert wird nichts anders.
+    Grenze (wie BerichtKit): Ein Komma im Namen selbst („Müller, Meier & Partner GmbH“) teilt auch den Namen. */
+function zeilen(v) { return s(v).split(/\s*[\n;]\s*|,\s+/).map(x => x.trim()).filter(Boolean); }
 /** Anschrift-Zeilen eines Empfängers (ohne E-Mail, Telefon, Fax, Web) */
 function anschrift(e) {
-  return s(e && e.details).split(/\r?\n/).map(s).filter(z => z && !/@/.test(z) && !/^(tel|telefon|fon|fax|mobil|handy|www\.|https?:)/i.test(z));
+  return zeilen(e && e.details).filter(z => !/@/.test(z) && !/^(tel|telefon|fon|fax|mobil|handy|www\.|https?:)/i.test(z));
 }
 const mails = e => new Set((s(e && e.details).toLowerCase().match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []));
-const nameKey = e => (anschrift(e)[0] || s(e && e.details).split(/\r?\n/)[0] || '').toLowerCase().normalize('NFC')
+const nameKey = e => (anschrift(e)[0] || zeilen(e && e.details)[0] || '').toLowerCase().normalize('NFC')
   .replace(/^(herrn?|frau|firma)\s+/, '').replace(/[^a-zäöüß0-9]+/g, '');
 /** Dieselbe Stelle? Gleiche E-Mail-Adresse oder gleiche erste Anschriftzeile. */
 function gleicheStelle(a, b) {
@@ -84,7 +89,7 @@ function ausfertigungSatz(alle, an) {
 
 /** Anrede aus „z. Hd. Frau/Herrn …“ oder einer Zeile „Frau …“/„Herr(n) …“, sonst „Sehr geehrte Damen und Herren,“ */
 function anrede(e) {
-  for (const z of s(e && e.details).split(/\r?\n/).map(s)) {
+  for (const z of zeilen(e && e.details)) {   // 1.13.1 (G3): auch „…, z. Hd. Frau X, …“ in einer Zeile
     const m = /^(?:z\.?\s*H(?:d|än)\.?\s*(?:v\.\s*)?)?(Frau|Herrn?)\s+(.+)$/i.exec(z);
     if (!m) continue;
     const name = m[2].replace(/,.*$/, '').trim();
@@ -313,7 +318,7 @@ function anschreibenTitel(rel, stamm) {
   return r ? 'Anschreiben · ' + r : 'Anschreiben';
 }
 
-const API = { wordDateien, anschreibenTitel, FIRMA, TEXTE, modell, mailText, dokument, ausfertigungSatz, anrede, anschrift, gleicheStelle, anlagenSatz, unterzeichner, person, berichtEintrag };
+const API = { zeilen, wordDateien, anschreibenTitel, FIRMA, TEXTE, modell, mailText, dokument, ausfertigungSatz, anrede, anschrift, gleicheStelle, anlagenSatz, unterzeichner, person, berichtEintrag };
 if (typeof module === 'object' && module.exports) module.exports = API;
 root.Anschreiben = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

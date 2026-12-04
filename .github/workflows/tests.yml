@@ -34,6 +34,15 @@ jobs:
         env:
           GIT_HISTORIE_PFLICHT: '1'   # 1.13.0: standPruefen gegen BüroKit 1.12.0 aus der Git-Historie
       - run: node tests/anschreiben.cjs
+      - name: BerichtKit daneben holen (1.13.1, Anschrift-Regel gleich halten)
+        env:
+          ZWEIG: ${{ github.head_ref }}
+        run: git clone --quiet --depth 1 --branch "$ZWEIG" https://github.com/kaspersebastian83-dot/berichtkit.git ../berichtkit 2>/dev/null || git clone --quiet --depth 1 https://github.com/kaspersebastian83-dot/berichtkit.git ../berichtkit
+      - run: node tests/anschrift-zeilen.cjs
+        env:
+          BERICHTKIT_PFLICHT: '1'
+          GIT_HISTORIE_PFLICHT: '1'   # 1.13.1: Anschriften in Zeilen wie BüroKit 1.13.0
+      - run: node tests/kennzeilen.cjs
   browser-tests:
     name: Browser tests (chromium)
     runs-on: ubuntu-24.04
@@ -66,3 +75,13 @@ jobs:
         env:
           NODE_PATH: ${{ runner.temp }}/pw/node_modules
           GIT_HISTORIE_PFLICHT: '1'
+      - name: Projektzentrale daneben holen (1.13.1, echte Übung)
+        env:
+          ZWEIG: ${{ github.head_ref }}
+        run: git clone --quiet --depth 1 --branch "$ZWEIG" https://github.com/kaspersebastian83-dot/projektzentrale.git ../projektzentrale 2>/dev/null || git clone --quiet --depth 1 https://github.com/kaspersebastian83-dot/projektzentrale.git ../projektzentrale
+      - name: Fehlersuche Dezember Lauf 2 (1.13.1 – PDF beim Versand, Anschrift, Entwurf, Übungsband; mit BüroKit 1.13.0 und der Projektzentrale daneben)
+        run: node tests/bugrun-1.13.1-browser.cjs chromium
+        env:
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+          GIT_HISTORIE_PFLICHT: '1'
+          PROJEKTZENTRALE_PFLICHT: '1'
