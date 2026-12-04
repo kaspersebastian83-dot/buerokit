@@ -75,7 +75,7 @@ let browser, server, altRoot = '';
     // G2
     await projekt('26.9001 PDF daneben Dr. Ka', { word: '1._Mitteilung_26.9001.docx', dateien: [['1._Mitteilung_26.9001.docx', { b64: F.ohne }], ['warte', 30], ['1._Mitteilung_26.9001.pdf', '%PDF-1.4 erfunden']], empfaenger: [AG, VN] });
     await projekt('26.9002 Ohne PDF Dr. Ka', { word: '1._Mitteilung_26.9002.docx', dateien: [['1._Mitteilung_26.9002.docx', { b64: F.ohne }]], empfaenger: [AGz, VNz] });
-    await projekt('26.9003 PDF älter Dr. Ka', { word: '2._Mitteilung_26.9003.docx', dateien: [['2._Mitteilung_26.9003.PDF', '%PDF-1.4 erfunden'], ['warte', 1100], ['2._Mitteilung_26.9003.docx', { b64: F.ohne }]], empfaenger: [AG] });
+    await projekt('26.9003 PDF älter Dr. Ka', { word: '2._Mitteilung_26.9003.docx', dateien: [['2._Mitteilung_26.9003.PDF', '%PDF-1.4 erfunden'], ['warte', 2600], ['2._Mitteilung_26.9003.docx', { b64: F.ohne }]], empfaenger: [AG] });
     await projekt('26.9009 PDF kommt später Dr. Ka', { word: '1._Mitteilung_26.9009.docx', dateien: [['1._Mitteilung_26.9009.docx', { b64: F.ohne }]], empfaenger: [AG] });
     // alte Übergabe (Projektzentrale bis 1.27): PDF-Pfad am Haken „PDF“
     const p4 = await a.getDirectoryHandle('26.9004 Alte Übergabe Dr. Ka', { create: true });
@@ -96,6 +96,14 @@ let browser, server, altRoot = '';
     // G3: VN beauftragt selbst, Ort anders geschrieben
     await projekt('26.9012 Selbst Dr. Ka', { word: '1._Mitteilung_26.9012.docx', dateien: [['1._Mitteilung_26.9012.docx', { b64: F.ohne }], ['1._Mitteilung_26.9012.pdf', '%PDF']], empfaenger: [
       { gruppe: 'versicherung', label: 'Auftraggeber', details: 'Erika Beispiel, Am Hang 3, 52146 Würselen' }, { gruppe: 'versicherungsnehmer', label: 'Versicherungsnehmer', details: 'Frau Erika Beispiel, Am Hang 3, 52146 Würselen-Bardenberg' }] });
+    // Review: Doppelklick, Telefon/Web in einer Zeile, PDF fast gleichzeitig (unter 2 s), Mitteilung in einem Unterordner
+    await projekt('26.9013 Doppelklick Dr. Ka', { word: '1._Mitteilung_26.9013.docx', dateien: [['1._Mitteilung_26.9013.docx', { b64: F.ohne }]],
+      empfaenger: [AGz, { gruppe: 'versicherungsnehmer', label: 'Versicherungsnehmer', details: 'Herrn K. Meier, Lindenweg 5, 52146 Würselen, Tel. 02405 1234, www.meier-beispiel.de' }] });
+    await projekt('26.9014 Doppelklick PDF Dr. Ka', { word: '1._Mitteilung_26.9014.docx', dateien: [['1._Mitteilung_26.9014.pdf', '%PDF'], ['1._Mitteilung_26.9014.docx', { b64: F.ohne }]], empfaenger: [AGz] });
+    const p15 = await a.getDirectoryHandle('26.9015 Unterordner Dr. Ka', { create: true }), u15 = await (await p15.getDirectoryHandle('Mitteilungen', { create: true })).getDirectoryHandle('Teil 2', { create: true });
+    await put(u15, '1._Mitteilung_26.9015.docx', bin(F.ohne)); await warte(30); await put(u15, '1._Mitteilung_26.9015.pdf', '%PDF');
+    const x15 = await B.aufgabeAnlegen(p15, { art: 'gutachten', von: 'Dr. Ka', word: 'Mitteilungen/Teil 2/1._Mitteilung_26.9015.docx', faellig: '2099-12-31', empfaenger: [AGz], anlagen: [] });
+    for (const s of ['gegenlesen', 'pdf']) await B.vermerken(p15, { aufgabe: x15.id, schritt: s, von: 'Nad' });
     window.showDirectoryPicker = async () => a;
   }, [A, AG1, { ohne: fix('ohne.docx'), entwurf: fix('entwurf.docx'), entwurfVorl: fix('entwurf-vorlaeufig.docx'), vorl: fix('vorlaeufig.docx'), uebung: fix('uebung.docx') }]);
   // G3 Rechnungskopf: BelegKit-Angaben aus tests/fixtures/vergleich
@@ -187,7 +195,9 @@ let browser, server, altRoot = '';
   assert.equal(await box(k).locator('.datei').first().locator('button[data-kopie]').getAttribute('data-kopie'), PFAD('26.9003 PDF älter Dr. Ka', 'Mitteilungen\\2._Mitteilung_26.9003.PDF'), 'Endung groß geschrieben');
   n0 = fragen.length; antworten.push(false);
   await k.locator('.empf button.gut').first().click(); await page.waitForTimeout(600);
-  assert.match(fragen[n0], /^Die PDF ist älter als die Word-Datei \(PDF vom \d\d\.\d\d\.\d{4} \d\d:\d\d, Word vom \d\d\.\d\d\.\d{4} \d\d:\d\d\) – wurde nach dem PDF noch etwas geändert\?\n\nTrotzdem als versandt markieren\?$/);
+  assert.match(fragen[n0], /^Die PDF ist älter als die Word-Datei \(PDF vom \d\d\.\d\d\.\d{4} \d\d:\d\d(:\d\d)?, Word vom \d\d\.\d\d\.\d{4} \d\d:\d\d(:\d\d)?\) – wurde nach dem PDF noch etwas geändert\?\n\nTrotzdem als versandt markieren\?$/);
+  const [, pz, wz] = /PDF vom ([^,]+), Word vom ([^)]+)\)/.exec(fragen[n0]);
+  assert.notEqual(pz, wz, 'gleiche Minute → mit Sekunden, damit die Zeiten verschieden aussehen');
   assert.equal(await k.locator('.empf.versandt').count(), 0);
   ok('G2: PDF älter als die Word-Datei → „Die PDF ist älter als die Word-Datei (PDF vom …, Word vom …) – wurde nach dem PDF noch etwas geändert?“');
 
@@ -200,6 +210,28 @@ let browser, server, altRoot = '';
   await k.locator('.empf button.gut').first().click(); await k.locator('.empf.versandt').first().waitFor({ state: 'attached' });
   assert.equal(fragen.length, n0, 'PDF eben erst gespeichert: frisch gelesen, keine Frage');
   ok('G2: für die Frage wird der Ordner frisch gelesen (PDF eben erst gespeichert → keine Frage)');
+
+  // Review: Doppelklick speichert einmal und fragt einmal; PDF unter 2 s älter → keine Frage; Unterordner
+  const versandVermerke = async nr => Object.entries(await alles(nr)).filter(([n, x]) => /\/vermerke\//.test(n) && /"schritt":\s*"versand"/.test(x)).length;
+  k = await aufklappen('26.9013');
+  n0 = fragen.length;
+  await k.locator('.empf button.gut').first().dblclick();
+  await k.locator('.empf.versandt').first().waitFor({ state: 'attached' }); await page.waitForTimeout(800);
+  assert.equal(fragen.length - n0, 1, 'Doppelklick: eine Frage');
+  assert.equal(await versandVermerke('26.9013'), 1, 'Doppelklick: ein Vermerk');
+  k = await aufklappen('26.9014');
+  n0 = fragen.length;
+  await k.locator('.empf button.gut').first().dblclick();
+  await k.locator('.empf.versandt').first().waitFor({ state: 'attached' }); await page.waitForTimeout(800);
+  assert.equal(fragen.length, n0, 'PDF weniger als 2 s älter: keine Frage');
+  assert.equal(await versandVermerke('26.9014'), 1, 'Doppelklick mit PDF: ein Vermerk');
+  k = await aufklappen('26.9015');
+  assert.deepEqual(await box(k).locator('.datei').first().evaluate(e => [e.querySelector('b').textContent, e.querySelector('button[data-kopie]').dataset.kopie]),
+    ['Bericht (PDF)', PFAD('26.9015 Unterordner Dr. Ka', 'Mitteilungen\\Teil 2\\1._Mitteilung_26.9015.pdf')]);
+  n0 = fragen.length;
+  await k.locator('.empf button.gut').first().click(); await k.locator('.empf.versandt').first().waitFor({ state: 'attached' });
+  assert.equal(fragen.length, n0, 'Unterordner: PDF frisch gefunden, keine Frage');
+  ok('G2 (Review): Doppelklick auf „Versandt ✓“ speichert einmal und fragt einmal; PDF unter 2 s älter zählt nicht als älter; Mitteilung in einem Unterordner');
 
   k = await aufklappen('26.9004');
   const altZeilen = await box(k).locator('.datei b').allTextContents();
@@ -223,6 +255,8 @@ let browser, server, altRoot = '';
   assert.equal(await page.locator('#asAnrede').inputValue(), 'Sehr geehrte Frau Lennartz,');
   assert.match(await page.locator('#asText').inputValue(), /Eine Ausfertigung haben wir dem Versicherungsnehmer übersandt\./);
   await page.locator('#asSchliessen').click();
+  await karte('26.9013').locator('.empf').nth(1).locator('button', { hasText: 'Anschrift kopieren' }).click();
+  assert.equal(await clip(), 'Herrn K. Meier\nLindenweg 5\n52146 Würselen', 'Telefon und Web wie im Anschreiben weg');
   k = await aufklappen('26.9012');
   await k.locator('.empf').first().locator('[data-anschreiben]').click();
   await page.waitForFunction(() => !document.getElementById('asWord').disabled);

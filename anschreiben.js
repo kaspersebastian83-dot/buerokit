@@ -55,7 +55,7 @@ const kNorm = k => s(k).normalize('NFC').toLowerCase().replace(/[\s.]/g, '');
 
 /** 1.13.1 (G3): Zeilen einer Anschrift – dieselbe Regel wie BerichtKit (bericht-gemeinsam.js, zeilen): geteilt an Zeilenumbrüchen,
     „;“ und „, “. Die Projektzentrale speichert Auftraggeber usw. als eine Zeile „Name, z. Hd. Frau X, Straße 5, 12345 Ort“.
-    Gleich halten mit BerichtKit – tests/anschreiben.cjs vergleicht beide (CI: BerichtKit daneben, Pflicht). Gespeichert wird nichts anders.
+    Gleich halten mit BerichtKit – tests/anschrift-zeilen.cjs vergleicht beide (CI: BerichtKit daneben, Pflicht). Gespeichert wird nichts anders.
     Grenze (wie BerichtKit): Ein Komma im Namen selbst („Müller, Meier & Partner GmbH“) teilt auch den Namen. */
 function zeilen(v) { return s(v).split(/\s*[\n;]\s*|,\s+/).map(x => x.trim()).filter(Boolean); }
 /** Anschrift-Zeilen eines Empfängers (ohne E-Mail, Telefon, Fax, Web) */

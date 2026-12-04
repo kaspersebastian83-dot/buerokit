@@ -6,7 +6,9 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const R = require('../buero-abrechnung.js');
 const FIX = path.join(__dirname, 'fixtures', 'kennzeilen');
 let n = 0; const ok = async (name, fn) => { await fn(); n++; console.log('OK ' + name); };
-const datei = buf => ({ arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length) });
+const datei = buf => new Blob([buf]);
+/** Blob, der mitzählt, wie viel gelesen wird (Review: nicht die ganze Datei) */
+const gezaehlt = buf => { const b = new Blob([buf]), z = { bytes: 0, b }; z.datei = { size: b.size, slice: (v, bis) => { const s = b.slice(v, bis); z.bytes += s.size; return s; }, arrayBuffer: () => { throw Error('ganze Datei gelesen'); } }; return z; };
 
 /** kleine ZIP-Datei (gespeichert oder komprimiert) */
 function zip(eintraege, komprimiert = true){
@@ -50,7 +52,13 @@ const run = (t, attr = '') => `<w:r><w:rPr><w:color w:val="C00000"/></w:rPr><w:t
     const echt = fs.readFileSync(path.join(FIX, 'entwurf.docx'));
     assert.equal(await R.wordKennzeilen(datei(echt.subarray(0, echt.length - 200))), null);
     assert.equal(await R.wordKennzeilen(datei(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0, 0, 0]))), null);
-    assert.equal(await R.wordKennzeilen({ arrayBuffer: async () => { throw Error('Laufwerk weg'); } }), null);
+    assert.equal(await R.wordKennzeilen({ size: 5000, slice: () => ({ arrayBuffer: async () => { throw Error('Laufwerk weg'); } }) }), null);
+  });
+  await ok('große Word-Datei (8 MB Foto darin): gelesen werden nur Verzeichnis und Kopfzeilen, nicht die ganze Datei', async () => {
+    const foto = require('node:crypto').randomBytes(8e6).toString('base64');
+    const z = gezaehlt(zip({ 'word/media/foto.txt': foto, 'word/_rels/document.xml.rels': RELS('header1.xml'), 'word/header1.xml': KOPF([run('ENTWURF – nicht versenden')]) }, false));
+    assert.deepEqual(await R.wordKennzeilen(z.datei), ['entwurf']);
+    assert.ok(z.bytes < 100000, `gelesen: ${z.bytes} Bytes von ${z.b.size}`);
   });
   console.log(`${n} Prüfungen Kennzeilen bestanden`);
 })().catch(e => { console.error(e); process.exit(1); });
