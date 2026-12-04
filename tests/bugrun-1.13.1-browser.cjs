@@ -327,6 +327,15 @@ let browser, server, altRoot = '';
   assert.equal(await page.locator('.karte', { hasText: '1._Mitteilung_26.9901' }).locator('.kenn').count(), 0, 'in der Übung keine rote ÜBUNG-Zeile');
   assert.deepEqual(await page.evaluate(() => window.__idb), [], 'nichts in die Browser-Datenbank geschrieben');
   assert.deepEqual(await kv(), kvVorher);
+  // 1.13.2: der Link öffnet das Fenster „projektzentrale“ ohne noopener – ein zweiter Klick (oder ⌂ Projektzentrale in einer Leiste)
+  // findet dasselbe Fenster wieder statt einer zweiten Projektzentrale mit eigenem „Übung beenden“. (Testziel statt echter Projektzentrale.)
+  assert.equal(await page.locator('#uebungBand a').getAttribute('rel'), null, 'ohne noopener');
+  await ctx.route(/\/Projektzentrale\//, r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><title>PZ Testziel</title>' }));
+  const vorher = ctx.pages().length;
+  const [pzF] = await Promise.all([ctx.waitForEvent('page'), page.locator('#uebungBand a').click()]); await pzF.waitForLoadState();
+  await page.bringToFront(); await page.locator('#uebungBand a').click(); await page.waitForTimeout(800);
+  assert.equal(ctx.pages().length, vorher + 1, 'zweiter Klick: dasselbe Fenster, keine zweite Projektzentrale');
+  await pzF.close(); await ctx.unroute(/\/Projektzentrale\//);
   ok('G4: Übung → rotes Band ganz oben mit Link zur Projektzentrale, keine rote ÜBUNG-Zeile (ENTWURF bleibt), nichts in die Browser-Datenbank geschrieben');
 
   await page.evaluate(A => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(A); }, A);

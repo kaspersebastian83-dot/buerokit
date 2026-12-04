@@ -1,8 +1,12 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.1** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.2** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.13.2 · 04.12.2026 (Übungsband)
+
+- Der Link „Projektzentrale öffnen ↗“ im roten Übungsband öffnet die Projektzentrale wieder im gemeinsamen Fenster „projektzentrale“ (wie ⌂ Projektzentrale in der Leiste der anderen Apps). Bisher (1.13.1, `rel="noopener"`) fand ein zweiter Klick oder ⌂ in einer Leiste dieses Fenster nicht wieder und öffnete eine zweite Projektzentrale – in der Übung also zwei Fenster mit „Übung beenden“. Sonst unverändert. Wie BelegKit 1.18.1.
 
 ## Neu in 1.13.1 · 04.12.2026 (Fehlersuche Dezember, Lauf 2: Versand und Anschreiben)
 
