@@ -15,7 +15,7 @@
 (function (root) {
 'use strict';
 
-const FIRMA = { name: 'Dr. Schiffers & Partner', strasse: 'Gouleystr. 59', ort: '52146 Würselen', tel: '02405-418 480',
+const FIRMA = { name: 'Dr. Schiffers & Partner', strasse: 'Gouleystr. 59', ort: '52146 Würselen', tel: '02405 41848-0',   // 1.13.3: nach DIN 5008 (Vorwahl mit Leerzeichen, Bindestrich vor der Durchwahl) wie BerichtKit 1.31.0
   mail: 'Dr.Schiffers@t-online.de', web: 'https://dr-schiffers.de',
   zeilen: ['Sachverständige für die chemische Untersuchung von Brandfolgeschäden', 'Sachverständige für Schimmelpilzschäden in Innenräumen'] };
 
