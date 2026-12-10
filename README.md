@@ -1,8 +1,13 @@
 # BüroKit – Aufgaben des Büros
 
-**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.2** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
+**App öffnen:** https://kaspersebastian83-dot.github.io/buerokit/ · Version **1.13.3** · Teil der Suite **Spektron**, läuft aber auch allein (nur Chrome oder Edge und der Archivordner).
 
 Eine Tagesliste für das Büro: übergebene Gutachten (Gegenlesen, PDF, Versand je Empfänger, Rechnung) und eigene Aufgaben je Projekt, sortiert nach überfällig, heute fällig, später fällig, „Rechnung schreiben“ und erledigt. Für die Bürokräfte ist BüroKit die einzige Spektron-App – darum ohne Spektron-Leiste und ohne Fachbegriffe der anderen Apps.
+
+## Neu in 1.13.3 · 10.12.2026 (Telefon nach DIN 5008)
+
+- Die Telefonnummer des Büros steht im Briefkopf des Anschreibens und in der Signatur der E-Mail jetzt nach DIN 5008 als **„02405 41848-0“** (Vorwahl mit Leerzeichen, Bindestrich vor der Durchwahl) statt „02405-418 480“ – wie im Bericht ab BerichtKit 1.31.0. Sonst unverändert; „z. Hd.“ im Anschriftfeld bleibt.
+- Test: neue Prüfung in `tests/anschreiben.cjs`.
 
 ## Neu in 1.13.2 · 04.12.2026 (Übungsband)
 

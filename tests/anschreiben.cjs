@@ -97,6 +97,7 @@ const E = (gruppe, ...zeilen) => ({ id: 'e' + Math.random().toString(36).slice(2
     assert.match(t.text, /^Sehr geehrte Frau Lennartz,\n\nanbei übersenden/);
     assert.match(t.text, /Mit freundlichen Grüßen\n\nDr\. Sebastian Kasper\nSachverständiger\n\nDr\. Schiffers & Partner/);
     assert.match(t.text, /Anlagen:\n- 1\. Mitteilung vom 05\.11\.2026\n- Anlage 1: Prüfbericht AR-26-LZ-119305-01/);
+    assert.match(t.text, /\nTel: 02405 41848-0 · https:\/\/dr-schiffers\.de\n/, 'Telefon nach DIN 5008 (1.13.3)');
   });
 
   await ok('Word-Datei: echte .docx mit Logo, Anschrift, Text und Unterschrift', async () => {
